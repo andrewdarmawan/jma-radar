@@ -299,12 +299,11 @@ final class Radar {
             }
             if (got == 0 && failed > 0) return null;
 
-            // source credit, bottom-right
+            // source credit, top-left (bottom has the time label, top-right the open button)
             Paint txt = new Paint(Paint.ANTI_ALIAS_FLAG);
             txt.setTextSize(Math.max(10f, h / 32f));
-            txt.setTextAlign(Paint.Align.RIGHT);
             String credit = ("JMA".equals(frame.source) ? "気象庁" : frame.source) + " / 地理院タイル";
-            float tx = w - 4, ty = h - 5;
+            float tx = 5, ty = txt.getTextSize() + 3;
             txt.setStyle(Paint.Style.STROKE);
             txt.setStrokeWidth(3);
             txt.setColor(0xCCFFFFFF);

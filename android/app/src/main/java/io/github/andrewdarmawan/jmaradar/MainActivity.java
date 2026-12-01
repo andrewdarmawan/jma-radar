@@ -117,7 +117,7 @@ public class MainActivity extends Activity {
         double[] before = Radar.location(this);
         boolean hadLocation = Radar.hasLocation(this);
         Radar.updateFromLastKnown(this);
-        if (!hadLocation || moved(before, Radar.location(this))) RadarWidget.refreshNow(this);
+        if ((!hadLocation && Radar.hasLocation(this)) || moved(before, Radar.location(this))) RadarWidget.refreshNow(this);
         showStatus();
         String prov = lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) ? LocationManager.NETWORK_PROVIDER
             : lm.isProviderEnabled(LocationManager.GPS_PROVIDER) ? LocationManager.GPS_PROVIDER : null;

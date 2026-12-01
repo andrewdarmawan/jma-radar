@@ -44,7 +44,7 @@ public class RadarWidget extends AppWidgetProvider {
         if (Intent.ACTION_BOOT_COMPLETED.equals(a) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) {
             if (ids(context).length > 0) {
                 schedule(context);
-                refresh(context, false, goAsync());
+                refresh(context, true, goAsync()); // the widget's picture didn't survive this
             }
             return;
         }
@@ -54,8 +54,9 @@ public class RadarWidget extends AppWidgetProvider {
     @Override
     public void onUpdate(Context context, AppWidgetManager mgr, int[] ids) {
         schedule(context);
-        // Not forced: new widgets and new sizes change the de-dup key, so they still render.
-        refresh(context, false, goAsync());
+        // Forced: with updatePeriodMillis=0 this only fires on add, boot, app update and restore,
+        // when the widget may have no picture even though the radar frame hasn't changed.
+        refresh(context, true, goAsync());
     }
 
     @Override
@@ -123,15 +124,17 @@ public class RadarWidget extends AppWidgetProvider {
         new Thread(() -> {
             try {
                 boolean f = force;
-                while (true) {
+                // At most one extra pass, so the worst case (2 x 25 s) stays under the 60 s broadcast limit.
+                for (int pass = 0; ; pass++) {
                     try {
                         work(c, mgr, ids(c), f);
                     } catch (RuntimeException e) {
                         showError(c, mgr, ids(c), "error");
                     }
                     synchronized (RadarWidget.class) {
-                        if (!pending) {
+                        if (!pending || pass >= 1) {
                             running = false;
+                            pending = pendingForce = false;
                             break;
                         }
                         f = pendingForce;
