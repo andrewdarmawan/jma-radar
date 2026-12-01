@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Height of the widget's next-hours strip. RadarWidget subtracts it when sizing the map bitmap. -->
+    <dimen name="strip_height">62dp</dimen>
+</resources>

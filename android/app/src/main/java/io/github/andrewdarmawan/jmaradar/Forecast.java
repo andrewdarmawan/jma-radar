@@ -9,6 +9,8 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Next few hours for the widget's strip, from Open-Meteo (same sources as the PWA): temperature,
@@ -20,6 +22,9 @@ final class Forecast {
     private static final String OM = "https://api.open-meteo.com/v1/forecast";
     private static final long MAX_AGE_MS = 30 * 60 * 1000;
     private static final long STALE_MS = 6 * 3600 * 1000;
+    /** After a failed fetch for the same place, wait this long before trying again. */
+    private static final long RETRY_MS = 30 * 60 * 1000;
+    private static final AtomicBoolean inflight = new AtomicBoolean();
 
     /** One hour: t is the END of the hour in Unix seconds (Open-Meteo's precipitation is for the hour before t). */
     static final class Hour {
@@ -32,22 +37,56 @@ final class Forecast {
             this.t = t; this.offset = offset; this.temp = temp; this.mm = mm; this.code = code; this.prob = prob; this.day = day;
         }
         int localHour() { return (int) (((t + offset) % 86400 + 86400) % 86400 / 3600); }
+        /** "19時", or the date ("12/2") for the midnight column, as in the PWA. */
+        String label() {
+            int h = localHour();
+            if (h != 0) return h + "時";
+            java.util.Calendar cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"));
+            cal.setTimeInMillis((t + offset) * 1000);
+            return (cal.get(java.util.Calendar.MONTH) + 1) + "/" + cal.get(java.util.Calendar.DAY_OF_MONTH);
+        }
     }
 
-    /** Fetch if the cache is old or for another place; never throws. Call from a background thread. */
-    static void updateIfNeeded(Context c, double lat, double lon) {
+    private static boolean samePlace(SharedPreferences p, String prefix, double lat, double lon) {
+        return Math.abs(p.getFloat(prefix + "Lat", 999) - lat) < 0.02 && Math.abs(p.getFloat(prefix + "Lon", 999) - lon) < 0.02;
+    }
+
+    /**
+     * Starts a background fetch if the cache is old or for another place, unless one is already running or the
+     * last attempt for this place failed less than 30 minutes ago. Returns the thread, or null if nothing started.
+     */
+    static Thread startIfNeeded(Context c, double lat, double lon) {
         SharedPreferences p = Radar.prefs(c);
-        long at = p.getLong("fcAt", 0);
-        boolean same = Math.abs(p.getFloat("fcLat", 999) - lat) < 0.02 && Math.abs(p.getFloat("fcLon", 999) - lon) < 0.02;
-        if (same && System.currentTimeMillis() - at < MAX_AGE_MS) return;
+        long now = System.currentTimeMillis();
+        if (samePlace(p, "fc", lat, lon) && now - p.getLong("fcAt", 0) < MAX_AGE_MS) return null;
+        if (samePlace(p, "fcTry", lat, lon) && now - p.getLong("fcTry", 0) < RETRY_MS) return null;
+        if (!inflight.compareAndSet(false, true)) return null;
+        p.edit().putLong("fcTry", now).putFloat("fcTryLat", (float) lat).putFloat("fcTryLon", (float) lon).apply();
+        Thread t = new Thread(() -> {
+            try {
+                fetch(c, lat, lon);
+            } finally {
+                inflight.set(false);
+            }
+        }, "forecast");
+        t.start();
+        return t;
+    }
+
+    /** Never throws; on failure the old forecast stays (the strip hides once it is too old). */
+    private static void fetch(Context c, double lat, double lon) {
+        SharedPreferences p = Radar.prefs(c);
         try {
             String q = String.format(Locale.ROOT, "latitude=%.2f&longitude=%.2f&timezone=auto&timeformat=unixtime&forecast_hours=10",
                 lat, lon);
+            // Both requests run at once; the rain chance one is optional.
+            FutureTask<JSONObject> chance = new FutureTask<>(() -> json(OM + "?" + q + "&hourly=precipitation_probability"));
+            new Thread(chance, "forecast-chance").start();
             JSONObject m = json(OM + "?" + q + "&models=jma_seamless&hourly=temperature_2m,precipitation,weather_code,is_day");
             JSONObject pr = null;
             try {
-                pr = json(OM + "?" + q + "&hourly=precipitation_probability");
-            } catch (Exception ignored) { // rain chance is optional
+                pr = chance.get(); // bounded by the HTTP timeouts in Radar.get
+            } catch (Exception ignored) {
             }
             JSONObject h = m.getJSONObject("hourly");
             JSONArray time = h.getJSONArray("time"), temp = h.getJSONArray("temperature_2m"),
@@ -65,7 +104,7 @@ final class Forecast {
             }
             p.edit().putString("fc", out.toString()).putInt("fcOff", m.optInt("utc_offset_seconds", 9 * 3600))
                 .putLong("fcAt", System.currentTimeMillis()).putFloat("fcLat", (float) lat).putFloat("fcLon", (float) lon).apply();
-        } catch (Exception ignored) { // keep the old forecast; the strip hides once it is too old
+        } catch (Exception ignored) {
         }
     }
 
@@ -73,8 +112,7 @@ final class Forecast {
     static List<Hour> next(Context c, double lat, double lon, int n) {
         SharedPreferences p = Radar.prefs(c);
         List<Hour> out = new ArrayList<>();
-        boolean same = Math.abs(p.getFloat("fcLat", 999) - lat) < 0.02 && Math.abs(p.getFloat("fcLon", 999) - lon) < 0.02;
-        if (!same || System.currentTimeMillis() - p.getLong("fcAt", 0) > STALE_MS) return out;
+        if (!samePlace(p, "fc", lat, lon) || System.currentTimeMillis() - p.getLong("fcAt", 0) > STALE_MS) return out;
         try {
             JSONArray a = new JSONArray(p.getString("fc", "[]"));
             int off = p.getInt("fcOff", 9 * 3600);

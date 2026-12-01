@@ -32,7 +32,7 @@
         android:paddingTop="2dp"
         android:paddingBottom="2dp"
         android:textColor="#FFFFFFFF"
-        android:textSize="12sp"
+        android:textSize="12dp" android:includeFontPadding="false"
         android:text="Loading…" />
 
     <ProgressBar
@@ -57,82 +57,84 @@
 
     </FrameLayout>
 
-    <!-- Next few hours: shown when the widget is tall enough (see RadarWidget.STRIP_MIN_HEIGHT_DP). -->
+    <!-- Next few hours: shown when the widget is big enough (RadarWidget.STRIP_MIN_*). Text sizes are in dp so the
+         fixed height, which the map bitmap is sized against, always fits. -->
     <LinearLayout
         android:id="@+id/hours"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="@dimen/strip_height"
         android:orientation="horizontal"
         android:background="#FF0B1220"
-        android:paddingTop="3dp"
-        android:paddingBottom="4dp"
+        android:paddingTop="2dp"
+        android:paddingBottom="2dp"
+        android:gravity="center_vertical"
         android:visibility="gone">
 
         <LinearLayout android:id="@+id/h0" android:layout_width="0dp" android:layout_height="wrap_content"
             android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
             <TextView android:id="@+id/h0_t" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textColor="#FF8DA2BF" android:textSize="10sp" android:maxLines="1" />
+                android:textColor="#FF8DA2BF" android:textSize="10dp" android:includeFontPadding="false" android:maxLines="1" />
             <TextView android:id="@+id/h0_i" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textSize="14sp" android:maxLines="1" />
+                android:textSize="14dp" android:includeFontPadding="false" android:maxLines="1" />
             <TextView android:id="@+id/h0_c" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textColor="#FFE8EEF7" android:textSize="12sp" android:maxLines="1" />
+                android:textColor="#FFE8EEF7" android:textSize="12dp" android:includeFontPadding="false" android:maxLines="1" />
             <TextView android:id="@+id/h0_r" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textColor="#FF5AA9FF" android:textSize="10sp" android:maxLines="1" />
+                android:textColor="#FF5AA9FF" android:textSize="10dp" android:includeFontPadding="false" android:maxLines="1" />
         </LinearLayout>
         <LinearLayout android:id="@+id/h1" android:layout_width="0dp" android:layout_height="wrap_content"
             android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
             <TextView android:id="@+id/h1_t" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textColor="#FF8DA2BF" android:textSize="10sp" android:maxLines="1" />
+                android:textColor="#FF8DA2BF" android:textSize="10dp" android:includeFontPadding="false" android:maxLines="1" />
             <TextView android:id="@+id/h1_i" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textSize="14sp" android:maxLines="1" />
+                android:textSize="14dp" android:includeFontPadding="false" android:maxLines="1" />
             <TextView android:id="@+id/h1_c" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textColor="#FFE8EEF7" android:textSize="12sp" android:maxLines="1" />
+                android:textColor="#FFE8EEF7" android:textSize="12dp" android:includeFontPadding="false" android:maxLines="1" />
             <TextView android:id="@+id/h1_r" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textColor="#FF5AA9FF" android:textSize="10sp" android:maxLines="1" />
+                android:textColor="#FF5AA9FF" android:textSize="10dp" android:includeFontPadding="false" android:maxLines="1" />
         </LinearLayout>
         <LinearLayout android:id="@+id/h2" android:layout_width="0dp" android:layout_height="wrap_content"
             android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
             <TextView android:id="@+id/h2_t" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textColor="#FF8DA2BF" android:textSize="10sp" android:maxLines="1" />
+                android:textColor="#FF8DA2BF" android:textSize="10dp" android:includeFontPadding="false" android:maxLines="1" />
             <TextView android:id="@+id/h2_i" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textSize="14sp" android:maxLines="1" />
+                android:textSize="14dp" android:includeFontPadding="false" android:maxLines="1" />
             <TextView android:id="@+id/h2_c" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textColor="#FFE8EEF7" android:textSize="12sp" android:maxLines="1" />
+                android:textColor="#FFE8EEF7" android:textSize="12dp" android:includeFontPadding="false" android:maxLines="1" />
             <TextView android:id="@+id/h2_r" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textColor="#FF5AA9FF" android:textSize="10sp" android:maxLines="1" />
+                android:textColor="#FF5AA9FF" android:textSize="10dp" android:includeFontPadding="false" android:maxLines="1" />
         </LinearLayout>
         <LinearLayout android:id="@+id/h3" android:layout_width="0dp" android:layout_height="wrap_content"
             android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
             <TextView android:id="@+id/h3_t" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textColor="#FF8DA2BF" android:textSize="10sp" android:maxLines="1" />
+                android:textColor="#FF8DA2BF" android:textSize="10dp" android:includeFontPadding="false" android:maxLines="1" />
             <TextView android:id="@+id/h3_i" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textSize="14sp" android:maxLines="1" />
+                android:textSize="14dp" android:includeFontPadding="false" android:maxLines="1" />
             <TextView android:id="@+id/h3_c" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textColor="#FFE8EEF7" android:textSize="12sp" android:maxLines="1" />
+                android:textColor="#FFE8EEF7" android:textSize="12dp" android:includeFontPadding="false" android:maxLines="1" />
             <TextView android:id="@+id/h3_r" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textColor="#FF5AA9FF" android:textSize="10sp" android:maxLines="1" />
+                android:textColor="#FF5AA9FF" android:textSize="10dp" android:includeFontPadding="false" android:maxLines="1" />
         </LinearLayout>
         <LinearLayout android:id="@+id/h4" android:layout_width="0dp" android:layout_height="wrap_content"
             android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
             <TextView android:id="@+id/h4_t" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textColor="#FF8DA2BF" android:textSize="10sp" android:maxLines="1" />
+                android:textColor="#FF8DA2BF" android:textSize="10dp" android:includeFontPadding="false" android:maxLines="1" />
             <TextView android:id="@+id/h4_i" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textSize="14sp" android:maxLines="1" />
+                android:textSize="14dp" android:includeFontPadding="false" android:maxLines="1" />
             <TextView android:id="@+id/h4_c" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textColor="#FFE8EEF7" android:textSize="12sp" android:maxLines="1" />
+                android:textColor="#FFE8EEF7" android:textSize="12dp" android:includeFontPadding="false" android:maxLines="1" />
             <TextView android:id="@+id/h4_r" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textColor="#FF5AA9FF" android:textSize="10sp" android:maxLines="1" />
+                android:textColor="#FF5AA9FF" android:textSize="10dp" android:includeFontPadding="false" android:maxLines="1" />
         </LinearLayout>
         <LinearLayout android:id="@+id/h5" android:layout_width="0dp" android:layout_height="wrap_content"
             android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
             <TextView android:id="@+id/h5_t" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textColor="#FF8DA2BF" android:textSize="10sp" android:maxLines="1" />
+                android:textColor="#FF8DA2BF" android:textSize="10dp" android:includeFontPadding="false" android:maxLines="1" />
             <TextView android:id="@+id/h5_i" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textSize="14sp" android:maxLines="1" />
+                android:textSize="14dp" android:includeFontPadding="false" android:maxLines="1" />
             <TextView android:id="@+id/h5_c" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textColor="#FFE8EEF7" android:textSize="12sp" android:maxLines="1" />
+                android:textColor="#FFE8EEF7" android:textSize="12dp" android:includeFontPadding="false" android:maxLines="1" />
             <TextView android:id="@+id/h5_r" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textColor="#FF5AA9FF" android:textSize="10sp" android:maxLines="1" />
+                android:textColor="#FF5AA9FF" android:textSize="10dp" android:includeFontPadding="false" android:maxLines="1" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>
