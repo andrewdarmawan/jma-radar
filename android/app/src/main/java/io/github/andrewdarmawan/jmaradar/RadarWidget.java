@@ -17,6 +17,7 @@ import android.view.View;
 import android.widget.RemoteViews;
 
 import java.util.Date;
+import java.util.List;
 
 /**
  * Home screen widget. Refreshes every 5 minutes with its own non-wakeup alarm, so it never wakes
@@ -29,6 +30,13 @@ public class RadarWidget extends AppWidgetProvider {
     private static final long INTERVAL_MS = 5 * 60 * 1000;
     /** Whole refresh must finish well inside the 60 s background broadcast limit. */
     private static final long BUDGET_MS = 25_000;
+    /** Smallest widget that gets the next-hours strip (its height is @dimen/strip_height). */
+    static final int STRIP_MIN_HEIGHT_DP = 140, STRIP_MIN_WIDTH_DP = 120;
+    private static final int[] COL = { R.id.h0, R.id.h1, R.id.h2, R.id.h3, R.id.h4, R.id.h5 };
+    private static final int[][] CELL = {
+        { R.id.h0_t, R.id.h0_i, R.id.h0_c, R.id.h0_r }, { R.id.h1_t, R.id.h1_i, R.id.h1_c, R.id.h1_r },
+        { R.id.h2_t, R.id.h2_i, R.id.h2_c, R.id.h2_r }, { R.id.h3_t, R.id.h3_i, R.id.h3_c, R.id.h3_r },
+        { R.id.h4_t, R.id.h4_i, R.id.h4_c, R.id.h4_r }, { R.id.h5_t, R.id.h5_i, R.id.h5_c, R.id.h5_r } };
 
     // Refresh state, guarded by RadarWidget.class. Requests that arrive while a refresh runs are
     // queued (pending) and the running thread does one more pass, instead of being dropped.
@@ -99,7 +107,9 @@ public class RadarWidget extends AppWidgetProvider {
         v.setOnClickPendingIntent(R.id.map, refreshIntent(c, true));
         v.setOnClickPendingIntent(R.id.time, refreshIntent(c, true));
         Intent open = new Intent(Intent.ACTION_VIEW, Uri.parse(Radar.PWA_URL));
-        v.setOnClickPendingIntent(R.id.open, PendingIntent.getActivity(c, 2, open, PendingIntent.FLAG_IMMUTABLE));
+        PendingIntent openPwa = PendingIntent.getActivity(c, 2, open, PendingIntent.FLAG_IMMUTABLE);
+        v.setOnClickPendingIntent(R.id.open, openPwa);
+        v.setOnClickPendingIntent(R.id.hours, openPwa); // the strip opens the full forecast
         return v;
     }
 
@@ -159,6 +169,15 @@ public class RadarWidget extends AppWidgetProvider {
         Radar.updateFromLastKnown(c);
         double[] loc = Radar.location(c);
         int zoom = Radar.zoom(c);
+        // Which widgets have room for the next-hours strip (no network needed).
+        int[][] dims = new int[ids.length][];
+        boolean anyRoom = false;
+        for (int i = 0; i < ids.length; i++) {
+            dims[i] = dims(mgr, ids[i]);
+            anyRoom |= dims[i][2] == 1;
+        }
+        // The forecast (cached 30 min) is fetched on its own thread and only when some widget can show it.
+        Thread fc = anyRoom ? Forecast.startIfNeeded(c, loc[0], loc[1]) : null;
         Radar.Frame frame;
         try {
             frame = Radar.latestFrame();
@@ -166,12 +185,31 @@ public class RadarWidget extends AppWidgetProvider {
             showError(c, mgr, ids, "offline");
             return;
         }
-        StringBuilder key = new StringBuilder(frame.template).append('|').append(loc[0]).append('|')
+        List<Forecast.Hour> hours = anyRoom ? Forecast.next(c, loc[0], loc[1], COL.length)
+            : java.util.Collections.<Forecast.Hour>emptyList();
+        if (hours.size() < 3 && fc != null) {
+            // No usable cached forecast (first run, or a new place): wait briefly so this render can include it.
+            // Otherwise the radar never waits; a newer forecast shows on the next refresh.
+            try {
+                fc.join(Math.max(1, Math.min(8000, deadline - 12_000 - SystemClock.elapsedRealtime())));
+            } catch (InterruptedException ignored) {
+            }
+            hours = Forecast.next(c, loc[0], loc[1], COL.length);
+        }
+        // The forecast stamp and the current hour are in the key, so the strip rolls forward on the hour.
+        StringBuilder key = new StringBuilder(frame.template).append('|').append(Forecast.stamp(c))
+            .append('|').append(System.currentTimeMillis() / 3_600_000).append('|').append(loc[0]).append('|')
             .append(loc[1]).append('|').append(zoom);
         int[][] sizes = new int[ids.length][];
+        int[] cols = new int[ids.length];
+        float stripDp = c.getResources().getDimension(R.dimen.strip_height) / c.getResources().getDisplayMetrics().density;
         for (int i = 0; i < ids.length; i++) {
-            sizes[i] = size(mgr, ids[i]);
-            key.append('|').append(ids[i]).append(':').append(sizes[i][0]).append('x').append(sizes[i][1]);
+            // Decide whether the strip is shown before sizing the map, so the bitmap matches the area it gets.
+            cols[i] = dims[i][2] == 1 ? Math.min(COL.length, Math.min(hours.size(), Math.max(3, dims[i][0] / 40))) : 0;
+            if (cols[i] < 3) cols[i] = 0;
+            sizes[i] = size(dims[i][0], dims[i][1] - (cols[i] > 0 ? Math.round(stripDp) : 0));
+            key.append('|').append(ids[i]).append(':').append(sizes[i][0]).append('x').append(sizes[i][1])
+                .append('c').append(cols[i]);
         }
         if (!force && key.toString().equals(Radar.prefs(c).getString("lastKey", null))) {
             return; // nothing new since last render
@@ -197,6 +235,7 @@ public class RadarWidget extends AppWidgetProvider {
                 v.setImageViewBitmap(R.id.map, res.bitmap);
                 v.setTextViewText(R.id.time, res.failedRadarTiles > 0 ? time + " · partial, tap to retry" : time);
                 v.setViewVisibility(R.id.busy, View.GONE);
+                setStrip(v, hours, cols[i]);
                 mgr.updateAppWidget(ids[i], v);
             }
             SharedPreferences.Editor e = Radar.prefs(c).edit().putLong("lastFrame", frame.time)
@@ -219,11 +258,36 @@ public class RadarWidget extends AppWidgetProvider {
         mgr.partiallyUpdateAppWidget(ids, v);
     }
 
-    /** Bitmap size matching the widget's shape, kept under the ~1 MB widget update limit. */
-    private static int[] size(AppWidgetManager mgr, int id) {
+    /** Fills the next-hours strip with n columns, or hides it when n is 0. */
+    private static void setStrip(RemoteViews v, List<Forecast.Hour> hs, int n) {
+        v.setViewVisibility(R.id.hours, n > 0 ? View.VISIBLE : View.GONE);
+        for (int i = 0; i < COL.length; i++) {
+            if (i >= n) {
+                v.setViewVisibility(COL[i], View.GONE);
+                continue;
+            }
+            Forecast.Hour h = hs.get(i);
+            v.setViewVisibility(COL[i], View.VISIBLE);
+            v.setTextViewText(CELL[i][0], i == 0 ? "Now" : h.label()); // 19時 = rain from 18:00 to 19:00
+            v.setTextViewText(CELL[i][1], Forecast.icon(h.code, h.day));
+            v.setTextViewText(CELL[i][2], Math.round(h.temp) + "°");
+            String rain = h.mm >= 0.1 ? (h.mm < 10 ? String.format(java.util.Locale.ROOT, "%.1fmm", h.mm) : Math.round(h.mm) + "mm")
+                : h.prob >= 0 ? h.prob + "%" : "";
+            v.setTextViewText(CELL[i][3], rain);
+        }
+    }
+
+    /** { width dp, height dp, 1 if the widget is big enough for the next-hours strip else 0 }. */
+    private static int[] dims(AppWidgetManager mgr, int id) {
         Bundle o = mgr.getAppWidgetOptions(id);
         int wdp = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
         int hdp = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0);
+        boolean room = wdp >= STRIP_MIN_WIDTH_DP && hdp >= STRIP_MIN_HEIGHT_DP;
+        return new int[] { wdp, hdp, room ? 1 : 0 };
+    }
+
+    /** Bitmap size matching the map area's shape (in dp), kept under the ~1 MB widget update limit. */
+    private static int[] size(int wdp, int hdp) {
         double aspect = (wdp > 0 && hdp > 0) ? (double) wdp / hdp : 1.0;
         aspect = Math.max(0.33, Math.min(3.0, aspect));
         double pixels = 300_000; // RGB_565 => ~600 KB

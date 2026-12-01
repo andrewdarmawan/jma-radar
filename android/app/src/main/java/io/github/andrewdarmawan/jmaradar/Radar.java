@@ -303,7 +303,8 @@ final class Radar {
             Paint txt = new Paint(Paint.ANTI_ALIAS_FLAG);
             txt.setTextSize(Math.max(10f, h / 32f));
             String credit = ("JMA".equals(frame.source) ? "気象庁" : frame.source) + " / 地理院タイル";
-            float tx = 5, ty = txt.getTextSize() + 3;
+            // inset so the rounded corner (clipToOutline) doesn't clip the first character
+            float tx = Math.max(8, w / 28f), ty = txt.getTextSize() + Math.max(4, h / 60f);
             txt.setStyle(Paint.Style.STROKE);
             txt.setStrokeWidth(3);
             txt.setColor(0xCCFFFFFF);
