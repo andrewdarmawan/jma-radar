@@ -427,14 +427,15 @@ function renderHead() {
 function renderForecast(f) {
   const now = Date.now() / 1000;
   const loc = t => new Date((t + f.off) * 1000); // read with getUTC* to get the place's local time
-  let s = f.h.findIndex(h => h.t > now); // rain and rain chance are for the hour ending at t (19時 = 18:00–19:00)
+  let s = f.h.findIndex(h => h.t > now); // rain and rain chance are for the hour ending at t, so this is the hour in progress
   if (s < 0) s = 0;
   const hs = f.h.slice(s, s + 48);
   shownStart = hs.length ? hs[0].t : 0;
   const maxMm = Math.max(4, ...hs.map(h => h.mm || 0));
   let html = '<div class="hl"><span></span><span></span><span>°C</span><span>%</span><span>mm</span><span></span><span>m/s</span></div>';
   hs.forEach((h, i) => {
-    const d = loc(h.t), hr = d.getUTCHours();
+    // Label each column by the hour it starts: "19時" covers 19:00–20:00 (Open-Meteo stamps that hour 20:00).
+    const d = loc(h.t - 3600), hr = d.getUTCHours();
     const top = i === 0 ? '<span class="d">Now</span>' : hr === 0 ? `<span class="d">${d.getUTCMonth() + 1}/${d.getUTCDate()}</span>` : `<span class="t">${hr}時</span>`;
     const mm = fmtMm(h.mm);
     html += `<div class="hc${hr === 0 && i ? ' d0' : ''}">${top}<span class="i">${WX(h.c)[h.day === 0 ? 1 : 0]}</span>

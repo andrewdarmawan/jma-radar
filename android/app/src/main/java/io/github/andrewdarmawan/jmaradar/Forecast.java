@@ -36,13 +36,14 @@ final class Forecast {
         Hour(long t, int offset, double temp, double mm, int code, int prob, boolean day) {
             this.t = t; this.offset = offset; this.temp = temp; this.mm = mm; this.code = code; this.prob = prob; this.day = day;
         }
-        int localHour() { return (int) (((t + offset) % 86400 + 86400) % 86400 / 3600); }
-        /** "19時", or the date ("12/2") for the midnight column, as in the PWA. */
+        /** Local hour this slot STARTS at: Open-Meteo stamps 19:00–20:00 as 20:00, and we label it 19時. */
+        int localHour() { return (int) (((t - 3600 + offset) % 86400 + 86400) % 86400 / 3600); }
+        /** "19時", or the date ("12/2") for the column starting at midnight, as in the PWA. */
         String label() {
             int h = localHour();
             if (h != 0) return h + "時";
             java.util.Calendar cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"));
-            cal.setTimeInMillis((t + offset) * 1000);
+            cal.setTimeInMillis((t - 3600 + offset) * 1000);
             return (cal.get(java.util.Calendar.MONTH) + 1) + "/" + cal.get(java.util.Calendar.DAY_OF_MONTH);
         }
     }
