@@ -193,9 +193,13 @@ Radar image URL (formula):<textarea readonly>${JMA}$gv(t)$/none/$gv(t)$/surf/hrp
   const px = ((fx - x0) * 50).toFixed(0), py = ((fy - y0) * 50).toFixed(0);
   $('wpanel').innerHTML = `<button id="wclose">✕ Close</button>
 <h2>KWGT widget values</h2>
-<p>For your saved location ${lat.toFixed(3)}, ${lon.toFixed(3)} (zoom ${z}). Your position is about ${px}% across and ${py}% down the 2×2 grid. Re-open this after moving house.</p>
+<p>For your saved location ${lat.toFixed(3)}, ${lon.toFixed(3)} (zoom ${z}). Re-open this after moving house.</p>
 <h3>Global variable "t" (Text)</h3><textarea readonly>${tv}</textarea>
-<p>Single-tile shortcut: use only the tile at x=${Math.floor(fx)}, y=${Math.floor(fy)} (replace the numbers in the top-left URLs).</p>
+<h2>Simple widget (1 tile)</h2>
+<p>Your position is ${((fx%1)*100).toFixed(0)}% across, ${((fy%1)*100).toFixed(0)}% down this tile (about 150 km wide).</p>
+Base map image URL:<textarea readonly>https://cyberjapandata.gsi.go.jp/xyz/pale/${z}/${Math.floor(fx)}/${Math.floor(fy)}.png</textarea>
+Radar image URL (formula):<textarea readonly>${JMA}$gv(t)$/none/$gv(t)$/surf/hrpns/${z}/${Math.floor(fx)}/${Math.floor(fy)}.png</textarea>
+<h2>Bigger widget (2×2 tiles, you near the middle)</h2>
 ${rows}
 <h3>Tap action (Open link)</h3><textarea readonly>${location.href.split('#')[0]}</textarea>`;
   $('wpanel').style.display = 'block';
