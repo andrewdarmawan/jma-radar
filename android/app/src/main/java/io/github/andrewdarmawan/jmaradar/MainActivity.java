@@ -114,7 +114,10 @@ public class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     private void locate() {
         LocationManager lm = (LocationManager) getSystemService(LOCATION_SERVICE);
+        double[] before = Radar.location(this);
+        boolean hadLocation = Radar.hasLocation(this);
         Radar.updateFromLastKnown(this);
+        if (!hadLocation || moved(before, Radar.location(this))) RadarWidget.refreshNow(this);
         showStatus();
         String prov = lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) ? LocationManager.NETWORK_PROVIDER
             : lm.isProviderEnabled(LocationManager.GPS_PROVIDER) ? LocationManager.GPS_PROVIDER : null;
@@ -139,12 +142,15 @@ public class MainActivity extends Activity {
 
     private void gotLocation(Location l) {
         if (l == null) return;
-        double[] old = Radar.location(this);
         boolean moved = !Radar.hasLocation(this)
-            || Math.abs(old[0] - l.getLatitude()) > 0.005 || Math.abs(old[1] - l.getLongitude()) > 0.005;
+            || moved(Radar.location(this), new double[] { l.getLatitude(), l.getLongitude() });
         Radar.saveLocation(this, l.getLatitude(), l.getLongitude(), System.currentTimeMillis());
         showStatus();
         if (moved) RadarWidget.refreshNow(this);
+    }
+
+    private static boolean moved(double[] a, double[] b) {
+        return Math.abs(a[0] - b[0]) > 0.005 || Math.abs(a[1] - b[1]) > 0.005;
     }
 
     private void showStatus() {

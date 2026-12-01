@@ -117,8 +117,8 @@ final class Radar {
 
     static byte[] get(String url) throws IOException {
         HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
-        con.setConnectTimeout(7000);
-        con.setReadTimeout(9000);
+        con.setConnectTimeout(5000);
+        con.setReadTimeout(6000);
         con.setUseCaches(false);
         con.setRequestProperty("User-Agent", UA);
         try {
@@ -184,17 +184,26 @@ final class Radar {
 
     // ---------------- rendering ----------------
 
+    /** A rendered widget image, plus how many radar tiles could not be loaded. */
+    static final class Result {
+        final Bitmap bitmap;
+        final int failedRadarTiles;
+        Result(Bitmap bitmap, int failedRadarTiles) { this.bitmap = bitmap; this.failedRadarTiles = failedRadarTiles; }
+    }
+
     /** Downloads (or reads from cache) every tile needed, then draws base map + radar + "you are here". */
     static final class Renderer {
         final Context ctx;
         final Frame frame;
         final double lat, lon;
         final int zoom;
+        final long deadline; // SystemClock.elapsedRealtime() by which every tile wait must end
         private final ExecutorService pool = Executors.newFixedThreadPool(6);
         private final Map<String, Future<Bitmap>> tiles = new HashMap<>();
 
-        Renderer(Context ctx, Frame frame, double lat, double lon, int zoom) {
+        Renderer(Context ctx, Frame frame, double lat, double lon, int zoom, long deadline) {
             this.ctx = ctx; this.frame = frame; this.lat = lat; this.lon = lon; this.zoom = zoom;
+            this.deadline = deadline;
         }
 
         void close() { pool.shutdownNow(); }
@@ -262,7 +271,7 @@ final class Radar {
         }
 
         /** Returns null if not a single radar tile could be loaded (so we don't show a misleading empty map). */
-        Bitmap render(int w, int h) throws Exception {
+        Result render(int w, int h) {
             List<Object[]> basePlan = plan(true, w, h);
             List<Object[]> radarPlan = plan(false, w, h);
             Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565);
@@ -270,15 +279,18 @@ final class Radar {
             cv.drawColor(Color.rgb(0xdf, 0xe6, 0xee));
             Paint smooth = new Paint(Paint.FILTER_BITMAP_FLAG);
             for (Object[] t : basePlan) {
-                Bitmap bm = waitFor(t[0]);
-                if (bm != null) cv.drawBitmap(bm, null, (RectF) t[1], smooth);
+                try {
+                    Bitmap bm = waitFor(t[0]);
+                    if (bm != null) cv.drawBitmap(bm, null, (RectF) t[1], smooth);
+                } catch (Exception ignored) { // base map gaps are harmless
+                }
             }
             Paint radar = new Paint(); // nearest-neighbour keeps the radar cells crisp when scaled up
             radar.setAlpha(205);
             int got = 0, failed = 0;
             for (Object[] t : radarPlan) {
                 try {
-                    @SuppressWarnings("unchecked") Bitmap bm = ((Future<Bitmap>) t[0]).get(20, TimeUnit.SECONDS);
+                    Bitmap bm = waitFor(t[0]);
                     got++;
                     if (bm != null) cv.drawBitmap(bm, null, (RectF) t[1], radar);
                 } catch (Exception e) {
@@ -286,6 +298,20 @@ final class Radar {
                 }
             }
             if (got == 0 && failed > 0) return null;
+
+            // source credit, bottom-right
+            Paint txt = new Paint(Paint.ANTI_ALIAS_FLAG);
+            txt.setTextSize(Math.max(10f, h / 32f));
+            txt.setTextAlign(Paint.Align.RIGHT);
+            String credit = ("JMA".equals(frame.source) ? "気象庁" : frame.source) + " / 地理院タイル";
+            float tx = w - 4, ty = h - 5;
+            txt.setStyle(Paint.Style.STROKE);
+            txt.setStrokeWidth(3);
+            txt.setColor(0xCCFFFFFF);
+            cv.drawText(credit, tx, ty, txt);
+            txt.setStyle(Paint.Style.FILL);
+            txt.setColor(0xFF333333);
+            cv.drawText(credit, tx, ty, txt);
 
             // you-are-here dot
             float cx = w / 2f, cy = h / 2f, d = Math.max(w, h) / 70f + 3;
@@ -296,16 +322,14 @@ final class Radar {
             cv.drawCircle(cx, cy, d + 2, p);
             p.setColor(Color.rgb(0x19, 0x76, 0xd2));
             cv.drawCircle(cx, cy, d - 1, p);
-            return out;
+            return new Result(out, failed);
         }
 
+        /** Waits for a tile, but never past the refresh deadline. Throws if it failed or timed out. */
         @SuppressWarnings("unchecked")
-        private static Bitmap waitFor(Object f) {
-            try {
-                return ((Future<Bitmap>) f).get(20, TimeUnit.SECONDS);
-            } catch (Exception e) {
-                return null;
-            }
+        private Bitmap waitFor(Object f) throws Exception {
+            long left = Math.max(1, deadline - android.os.SystemClock.elapsedRealtime());
+            return ((Future<Bitmap>) f).get(left, TimeUnit.MILLISECONDS);
         }
     }
 

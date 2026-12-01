@@ -10,19 +10,22 @@ android {
         applicationId 'io.github.andrewdarmawan.jmaradar'
         minSdk 26
         targetSdk 34
-        // CI passes the run number so each build installs over the previous one.
-        versionCode((System.getenv('VERSION_CODE') ?: '1') as int)
-        versionName "1.0.${System.getenv('VERSION_CODE') ?: '0'}"
+        // Minutes since 2025-12-01: always increases, so any newer build (CI or local)
+        // installs over an older one.
+        versionCode((int) ((System.currentTimeMillis() - 1764547200000L) / 60000L))
+        versionName "1.0.${System.getenv('BUILD_NUMBER') ?: 'local'}"
     }
 
     signingConfigs {
-        // A fixed key, committed to the repo, so every CI build can be installed
-        // over the previous one. Only meant for personal sideloading.
-        sideload {
-            storeFile file('../sideload.jks')
-            storePassword 'jmaradar'
-            keyAlias 'sideload'
-            keyPassword 'jmaradar'
+        // Key comes from GitHub Actions secrets (see .github/workflows/android.yml).
+        // Without them the release APK is built unsigned (fine for a CI check, not installable).
+        if (System.getenv('SIGNING_KEYSTORE')) {
+            sideload {
+                storeFile file(System.getenv('SIGNING_KEYSTORE'))
+                storePassword System.getenv('SIGNING_PASSWORD')
+                keyAlias 'sideload'
+                keyPassword System.getenv('SIGNING_PASSWORD')
+            }
         }
     }
 
@@ -31,7 +34,7 @@ android {
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
-            signingConfig signingConfigs.sideload
+            if (System.getenv('SIGNING_KEYSTORE')) signingConfig signingConfigs.sideload
         }
     }
 

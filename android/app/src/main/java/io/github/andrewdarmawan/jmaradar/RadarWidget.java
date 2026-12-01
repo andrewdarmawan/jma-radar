@@ -7,6 +7,7 @@ import android.appwidget.AppWidgetProvider;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Bundle;
@@ -16,7 +17,6 @@ import android.view.View;
 import android.widget.RemoteViews;
 
 import java.util.Date;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Home screen widget. Refreshes every 5 minutes with its own non-wakeup alarm, so it never wakes
@@ -27,12 +27,25 @@ public class RadarWidget extends AppWidgetProvider {
     static final String ACTION_REFRESH = "io.github.andrewdarmawan.jmaradar.REFRESH";
     static final String EXTRA_FORCE = "force";
     private static final long INTERVAL_MS = 5 * 60 * 1000;
-    private static final AtomicBoolean running = new AtomicBoolean(false);
+    /** Whole refresh must finish well inside the 60 s background broadcast limit. */
+    private static final long BUDGET_MS = 25_000;
+
+    // Refresh state, guarded by RadarWidget.class. Requests that arrive while a refresh runs are
+    // queued (pending) and the running thread does one more pass, instead of being dropped.
+    private static boolean running, pending, pendingForce;
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        if (ACTION_REFRESH.equals(intent.getAction())) {
+        String a = intent.getAction();
+        if (ACTION_REFRESH.equals(a)) {
             refresh(context, intent.getBooleanExtra(EXTRA_FORCE, false), goAsync());
+            return;
+        }
+        if (Intent.ACTION_BOOT_COMPLETED.equals(a) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) {
+            if (ids(context).length > 0) {
+                schedule(context);
+                refresh(context, false, goAsync());
+            }
             return;
         }
         super.onReceive(context, intent);
@@ -41,12 +54,13 @@ public class RadarWidget extends AppWidgetProvider {
     @Override
     public void onUpdate(Context context, AppWidgetManager mgr, int[] ids) {
         schedule(context);
-        refresh(context, true, goAsync());
+        // Not forced: new widgets and new sizes change the de-dup key, so they still render.
+        refresh(context, false, goAsync());
     }
 
     @Override
     public void onAppWidgetOptionsChanged(Context context, AppWidgetManager mgr, int id, Bundle opts) {
-        refresh(context, true, goAsync()); // size changed: re-render to the new shape
+        refresh(context, false, goAsync()); // size is part of the key, so a resize re-renders
     }
 
     @Override
@@ -91,27 +105,54 @@ public class RadarWidget extends AppWidgetProvider {
     private static void refresh(Context ctx, boolean force, PendingResult result) {
         Context c = ctx.getApplicationContext();
         int[] ids = ids(c);
-        if (ids.length == 0 || !running.compareAndSet(false, true)) {
+        if (ids.length == 0) {
             result.finish();
             return;
         }
         AppWidgetManager mgr = AppWidgetManager.getInstance(c);
-        if (force) {
-            RemoteViews busy = baseViews(c);
-            busy.setViewVisibility(R.id.busy, View.VISIBLE);
-            mgr.partiallyUpdateAppWidget(ids, busy);
+        if (force) showBusy(c, mgr, ids);
+        synchronized (RadarWidget.class) {
+            if (running) {
+                pending = true;
+                pendingForce |= force;
+                result.finish(); // the running thread will do another pass
+                return;
+            }
+            running = true;
         }
         new Thread(() -> {
             try {
-                work(c, mgr, ids, force);
+                boolean f = force;
+                while (true) {
+                    try {
+                        work(c, mgr, ids(c), f);
+                    } catch (RuntimeException e) {
+                        showError(c, mgr, ids(c), "error");
+                    }
+                    synchronized (RadarWidget.class) {
+                        if (!pending) {
+                            running = false;
+                            break;
+                        }
+                        f = pendingForce;
+                        pending = pendingForce = false;
+                    }
+                }
             } finally {
-                running.set(false);
                 result.finish();
             }
         }, "radar-refresh").start();
     }
 
+    private static void showBusy(Context c, AppWidgetManager mgr, int[] ids) {
+        RemoteViews busy = baseViews(c);
+        busy.setViewVisibility(R.id.busy, View.VISIBLE);
+        mgr.partiallyUpdateAppWidget(ids, busy);
+    }
+
     private static void work(Context c, AppWidgetManager mgr, int[] ids, boolean force) {
+        if (ids.length == 0) return;
+        long deadline = SystemClock.elapsedRealtime() + BUDGET_MS;
         Radar.updateFromLastKnown(c);
         double[] loc = Radar.location(c);
         int zoom = Radar.zoom(c);
@@ -122,31 +163,45 @@ public class RadarWidget extends AppWidgetProvider {
             showError(c, mgr, ids, "offline");
             return;
         }
-        String key = frame.template + "|" + loc[0] + "|" + loc[1] + "|" + zoom;
-        if (!force && key.equals(Radar.prefs(c).getString("lastKey", null))) {
+        StringBuilder key = new StringBuilder(frame.template).append('|').append(loc[0]).append('|')
+            .append(loc[1]).append('|').append(zoom);
+        int[][] sizes = new int[ids.length][];
+        for (int i = 0; i < ids.length; i++) {
+            sizes[i] = size(mgr, ids[i]);
+            key.append('|').append(ids[i]).append(':').append(sizes[i][0]).append('x').append(sizes[i][1]);
+        }
+        if (!force && key.toString().equals(Radar.prefs(c).getString("lastKey", null))) {
             return; // nothing new since last render
         }
-        Radar.Renderer r = new Radar.Renderer(c, frame, loc[0], loc[1], zoom);
+        if (SystemClock.elapsedRealtime() > deadline - 3000) {
+            showError(c, mgr, ids, "slow network");
+            return;
+        }
+        Radar.Renderer r = new Radar.Renderer(c, frame, loc[0], loc[1], zoom, deadline);
+        boolean complete = true;
         try {
-            String label = DateFormat.getTimeFormat(c).format(new Date(frame.time))
+            String time = DateFormat.getTimeFormat(c).format(new Date(frame.time))
                 + ("JMA".equals(frame.source) ? "" : " · " + frame.source);
-            for (int id : ids) {
-                int[] wh = size(mgr, id);
-                Bitmap bm = r.render(wh[0], wh[1]);
-                if (bm == null) {
-                    showError(c, mgr, new int[] { id }, "no data");
+            for (int i = 0; i < ids.length; i++) {
+                Radar.Result res = r.render(sizes[i][0], sizes[i][1]);
+                if (res == null) {
+                    complete = false;
+                    showError(c, mgr, new int[] { ids[i] }, "no data");
                     continue;
                 }
+                if (res.failedRadarTiles > 0) complete = false;
                 RemoteViews v = baseViews(c);
-                v.setImageViewBitmap(R.id.map, bm);
-                v.setTextViewText(R.id.time, label);
+                v.setImageViewBitmap(R.id.map, res.bitmap);
+                v.setTextViewText(R.id.time, res.failedRadarTiles > 0 ? time + " · partial, tap to retry" : time);
                 v.setViewVisibility(R.id.busy, View.GONE);
-                mgr.updateAppWidget(id, v);
+                mgr.updateAppWidget(ids[i], v);
             }
-            Radar.prefs(c).edit().putString("lastKey", key).putLong("lastFrame", frame.time)
-                .putString("lastSource", frame.source).putLong("lastRender", System.currentTimeMillis()).apply();
-        } catch (Exception e) {
-            showError(c, mgr, ids, "error");
+            SharedPreferences.Editor e = Radar.prefs(c).edit().putLong("lastFrame", frame.time)
+                .putString("lastSource", frame.source).putLong("lastRender", System.currentTimeMillis());
+            // Only remember a complete render, so the next alarm retries missing radar tiles.
+            if (complete) e.putString("lastKey", key.toString());
+            else e.remove("lastKey");
+            e.apply();
         } finally {
             r.close();
         }
