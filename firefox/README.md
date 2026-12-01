@@ -16,9 +16,8 @@ Saved places are stored in Firefox only (the web app's places on your phone are 
 
 ## Install (once)
 
-1. In Firefox, open
-   https://github.com/andrewdarmawan/jma-radar/releases/download/firefox-latest/jma-radar-firefox.xpi
-2. If Firefox shows an install prompt, click **Add**. If it just downloads the file instead: open `about:addons`, click the ⚙ gear → **Install Add-on From File…**, and pick `jma-radar-firefox.xpi` from Downloads.
+1. Download https://github.com/andrewdarmawan/jma-radar/releases/download/firefox-latest/jma-radar-firefox.xpi
+2. In Firefox open `about:addons`, click the ⚙ gear → **Install Add-on From File…**, pick `jma-radar-firefox.xpi` from Downloads, and click **Add**. Firefox asks you to allow location data and search terms to be sent: that is the place you pick going to JMA, Open-Meteo and GSI for the radar, forecast and place search. Nothing else leaves your computer.
 3. Pin it: click the puzzle-piece icon in the toolbar → ⚙ next to 雨雲 Radar → **Pin to Toolbar**.
 4. For 📍 to work on a Mac: System Settings → Privacy & Security → Location Services → turn on Firefox.
 
@@ -29,8 +28,8 @@ Updates install themselves: Firefox checks the `updates.json` next to the XPI ab
 Regular Firefox only installs add-ons signed by Mozilla. This one is signed as an **unlisted** (self-distributed) add-on: Mozilla checks and signs it automatically, but it does not appear on addons.mozilla.org.
 
 `.github/workflows/firefox.yml` runs on every push that touches `firefox/`:
-- `firefox/build.sh 1.0.<run number>` assembles `firefox/dist` (the extension files plus the shared `leaflet.js`/`leaflet.css` from the repo root) and `web-ext lint` checks it.
-- On `main` only, `web-ext sign --channel unlisted` uploads it to Mozilla and waits for the signed XPI, then publishes it and `updates.json` as the `firefox-latest` release.
+- `npm ci` installs `web-ext` from `firefox/package-lock.json`, then `firefox/build.sh 1.<run number>.<attempt>` assembles `firefox/dist` (the extension files plus the shared `leaflet.js`/`leaflet.css` from the repo root) and `web-ext lint` checks it.
+- On `main` only, `web-ext sign --channel unlisted` uploads it to Mozilla and waits for the signed XPI, then replaces the XPI and `updates.json` in the `firefox-latest` release.
 
 Signing needs two repository secrets, created once:
 1. Sign in at https://addons.mozilla.org/developers/addon/api/key/ with a Mozilla account (create one if needed; accept the developer agreement if asked).
@@ -42,4 +41,4 @@ Signing needs two repository secrets, created once:
 
 ## Try it without signing
 
-`firefox/build.sh`, then in Firefox open `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…** → pick `firefox/dist/manifest.json`. It stays until Firefox restarts. Or `npx web-ext run -s firefox/dist`.
+`firefox/build.sh`, then in Firefox open `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…** → pick `firefox/dist/manifest.json`. It stays until Firefox restarts. Or `npm ci --prefix firefox && firefox/node_modules/.bin/web-ext run -s firefox/dist`.

@@ -22,10 +22,11 @@ async function update() {
     rain = { key: rainKey(here), name: here.name, at: Date.now(), obs: frames[0].t, now, soon: null };
     if (now < 0) {
       // Look ahead through JMA's forecast frames for the first one with rain at this place.
-      const fut = frames.filter(f => f.fut);
+      // Frames whose time has already passed are skipped; the lead time counts from now, not from the observation.
+      const t0 = Date.now(), fut = frames.filter(f => f.fut && f.t > t0);
       const lv = await Promise.all(fut.map(f => rainAt(f, here.lat, here.lon).catch(() => -1)));
       const i = lv.findIndex(v => v >= 0);
-      if (i >= 0) rain.soon = { min: Math.max(5, Math.round((fut[i].t - frames[0].t) / 60000)), lv: lv[i] };
+      if (i >= 0) rain.soon = { min: Math.max(1, Math.round((fut[i].t - t0) / 60000)), lv: lv[i] };
     }
   } catch (e) {
     rain = { key: rainKey(here), name: here.name, at: Date.now(), error: true };
@@ -37,7 +38,7 @@ async function update() {
 async function show(r) {
   const a = browser.action;
   let text = '', title = '雨雲 Radar', bg = '#4fc3f7', fg = '#04121f';
-  if (r && r.error) title = `雨雲 Radar: radar unavailable for ${r.name}`;
+  if (r && r.error) { text = '?'; bg = '#5f6b7d'; fg = '#ffffff'; title = `雨雲 Radar: couldn't check the radar for ${r.name} (offline?)`; }
   else if (r && r.now >= 0) {
     text = r.now === 0 ? '☂' : String(r.now);
     bg = LEVEL_BG[r.now]; fg = DARK_TEXT.has(r.now) ? '#04121f' : '#ffffff';
@@ -61,4 +62,4 @@ browser.storage.onChanged.addListener((ch, area) => {
   if (!o || !n || rainKey(o) !== rainKey(n) || o.name !== n.name) check();
 });
 browser.runtime.onMessage.addListener(m => { if (m === 'check') return check(); });
-check();
+// No top-level check(): the event that woke this page (alarm, startup, place change, popup) already runs one.

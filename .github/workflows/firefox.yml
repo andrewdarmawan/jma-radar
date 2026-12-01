@@ -18,7 +18,6 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  WEB_EXT: web-ext@10.8.0
   XPI_URL: https://github.com/${{ github.repository }}/releases/download/firefox-latest/jma-radar-firefox.xpi
 
 jobs:
@@ -26,20 +25,26 @@ jobs:
     runs-on: ubuntu-latest
     env:
       PUBLISH: ${{ github.ref == 'refs/heads/main' }}
-      # Every signed upload needs a new version number, so the run number is the patch version.
-      VERSION: 1.0.${{ github.run_number }}
+      # Every signed upload needs a new version number, including "Re-run jobs" (same run number, next attempt).
+      VERSION: 1.${{ github.run_number }}.${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
 
+      # web-ext and all its dependencies come from the committed lockfile, so the signing key never meets unpinned code.
+      - name: Install web-ext
+        run: npm ci --prefix firefox --ignore-scripts --no-audit --no-fund
+
       - name: Build
         run: firefox/build.sh "$VERSION"
 
       - name: Lint
-        run: npx --yes "$WEB_EXT" lint --source-dir firefox/dist --self-hosted
+        run: firefox/node_modules/.bin/web-ext lint --source-dir firefox/dist --self-hosted
 
       - name: Sign with Mozilla (unlisted, main only)
         if: env.PUBLISH == 'true'
@@ -51,7 +56,7 @@ jobs:
             echo "::error::Add the AMO_JWT_ISSUER and AMO_JWT_SECRET secrets (see firefox/README.md) to sign and publish."
             exit 1
           fi
-          npx --yes "$WEB_EXT" sign --source-dir firefox/dist --artifacts-dir firefox/web-ext-artifacts \
+          firefox/node_modules/.bin/web-ext sign --source-dir firefox/dist --artifacts-dir firefox/web-ext-artifacts \
             --channel unlisted --approval-timeout 1200000
           cp firefox/web-ext-artifacts/*.xpi jma-radar-firefox.xpi
           # Firefox checks this file daily (manifest update_url) and installs newer builds by itself.
@@ -78,8 +83,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete firefox-latest --yes --cleanup-tag || true
-          gh release create firefox-latest jma-radar-firefox.xpi updates.json \
-            --target "$GITHUB_SHA" --latest=false \
-            --title "Firefox extension $VERSION" \
-            --notes "Mozilla-signed 雨雲 Radar extension, built from main @ ${GITHUB_SHA::7}. Install: open ${XPI_URL} in Firefox. Steps: see firefox/README.md."
+          # Replace the assets in place (never delete the release), so the install link and updates.json stay up.
+          NOTES="Mozilla-signed 雨雲 Radar extension $VERSION, built from main @ ${GITHUB_SHA::7}. Install: download ${XPI_URL}, then in Firefox open about:addons → ⚙ → Install Add-on From File. Steps: see firefox/README.md."
+          if gh release view firefox-latest >/dev/null 2>&1; then
+            gh release upload firefox-latest jma-radar-firefox.xpi updates.json --clobber
+            gh release edit firefox-latest --title "Firefox extension $VERSION" --notes "$NOTES"
+          else
+            gh release create firefox-latest jma-radar-firefox.xpi updates.json \
+              --target "$GITHUB_SHA" --latest=false --title "Firefox extension $VERSION" --notes "$NOTES"
+          fi

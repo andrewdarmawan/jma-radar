@@ -18,10 +18,12 @@ const st = await S.get(['places', 'here', 'pos', 'fc', 'rain']);
 // places: saved [{name, lat, lon}]. here: the selected place {name, lat, lon, gps?}.
 let places = st.places || [];
 let here = st.here || null;
-const firstRun = !here && !st.pos;
+// Until a place is chosen or a location fix arrives, `here` is a placeholder (def: true) and every open tries
+// to locate (the first open's macOS location prompt can close the popup before the fix lands).
+const firstRun = (!here && !st.pos) || !!(here && here.def);
 if (!here) {
   const p = st.pos;
-  here = p ? { name: 'Current location', lat: p[0], lon: p[1], gps: true } : { name: 'Tokyo', lat: 35.681, lon: 139.767 };
+  here = p ? { name: 'Current location', lat: p[0], lon: p[1], gps: true } : { name: 'Tokyo', lat: 35.681, lon: 139.767, def: true };
   store('here', here); // the badge follows the selected place
 }
 const same = (a, b) => Math.abs(a.lat - b.lat) < 1e-4 && Math.abs(a.lon - b.lon) < 1e-4;
@@ -315,7 +317,7 @@ function renderForecast(f) {
     const top = i === 0 ? '<span class="d">Now</span>' : hr === 0 ? `<span class="d">${d.getUTCMonth() + 1}/${d.getUTCDate()}</span>` : `<span class="t">${hr}時</span>`;
     const mm = fmtMm(h.mm);
     html += `<div class="hc${hr === 0 && i ? ' d0' : ''}">${top}<span class="i">${WX(h.c)[h.day === 0 ? 1 : 0]}</span>
-<span class="tp">${rnd(h.tp)}°</span><span class="p">${h.p == null ? '–' : h.p + '%'}</span>
+<span class="tp">${rnd(h.tp)}°</span><span class="p">${h.p == null ? '–' : rnd(h.p) + '%'}</span>
 <span class="mm">${mm ? `<i style="height:${Math.min(100, h.mm / maxMm * 100).toFixed(0)}%"></i>` : ''}<span class="${mm ? 'wet' : ''}">${mm || '·'}</span></span>
 <span class="w">${arrow(h.wd)}</span><span class="t">${rnd(h.ws)}</span></div>`;
   });

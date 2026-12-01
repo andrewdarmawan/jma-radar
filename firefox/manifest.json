@@ -18,7 +18,7 @@
       "id": "jma-radar@andrewdarmawan.github.io",
       "strict_min_version": "140.0",
       "update_url": "https://github.com/andrewdarmawan/jma-radar/releases/download/firefox-latest/updates.json",
-      "data_collection_permissions": { "required": ["none"] }
+      "data_collection_permissions": { "required": ["locationInfo", "searchTerms"] }
     }
   }
 }

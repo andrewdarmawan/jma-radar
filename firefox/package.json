@@ -1,0 +1,8 @@
+{
+  "name": "jma-radar-firefox",
+  "private": true,
+  "description": "Build tooling for the Firefox extension (web-ext, pinned by package-lock.json).",
+  "devDependencies": {
+    "web-ext": "10.8.0"
+  }
+}
