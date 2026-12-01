@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>雨雲 Radar</title>
+<meta name="theme-color" content="#0b1220">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://www.jma.go.jp" crossorigin>
+<link rel="preconnect" href="https://cyberjapandata.gsi.go.jp">
+<link rel="stylesheet" href="leaflet.css">
+<style>
+:root{--bg:#0b1220;--fg:#e8eef7;--mut:#8da2bf;--acc:#4fc3f7;--fut:#ffb74d}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px/1.3 system-ui,sans-serif;overflow:hidden}
+#map{position:absolute;inset:0 0 calc(64px + env(safe-area-inset-bottom)) 0;background:#dfe6ee}
+#bar{position:absolute;left:0;right:0;bottom:0;height:64px;padding:0 10px env(safe-area-inset-bottom);display:flex;align-items:center;gap:10px;background:var(--bg)}
+button{background:#1b2a44;color:var(--fg);border:0;border-radius:10px;height:44px;min-width:44px;font-size:18px}
+#time{min-width:92px;font-variant-numeric:tabular-nums}
+#time b{display:block;font-size:17px}#time small{color:var(--mut)}
+#time.f b{color:var(--fut)}
+#slider{flex:1;accent-color:var(--acc);min-width:0}
+#legend{position:absolute;right:6px;top:6px;z-index:500;display:flex;flex-direction:column;font-size:10px;color:#222;background:#fffc;border-radius:6px;padding:3px 4px}
+#legend i{display:inline-block;width:10px;height:10px;margin-right:3px;vertical-align:-1px}
+#msg{position:absolute;left:8px;top:8px;z-index:500;background:#000a;color:#fff;padding:4px 8px;border-radius:6px;font-size:12px;display:none}
+#loc{position:absolute;right:10px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:500}
+#wbtn{position:absolute;left:10px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:500;font-size:13px;padding:0 10px}
+#wpanel{display:none;position:absolute;inset:0;z-index:1000;background:var(--bg);overflow:auto;padding:16px;padding-bottom:40px}
+#wpanel code,#wpanel textarea{font:11px/1.35 ui-monospace,monospace;color:#cfe;background:#101a2c;border-radius:6px}
+#wpanel textarea{width:100%;box-sizing:border-box;border:0;padding:8px;height:64px}
+#wpanel h3{margin:18px 0 6px}
+.me{width:14px;height:14px;border-radius:50%;background:#1976d2;border:3px solid #fff;box-shadow:0 0 4px #0008;box-sizing:border-box}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="msg"></div>
+<div id="legend"></div>
+<button id="loc" aria-label="現在地">◎</button>
+<button id="wbtn">Widget</button>
+<div id="bar">
+  <button id="play" aria-label="再生">▶</button>
+  <div id="time"><b>--:--</b><small>loading</small></div>
+  <input id="slider" type="range" min="0" max="0" value="0">
+</div>
+<div id="wpanel"></div>
+<script src="leaflet.js"></script>
+<script>
+(() => {
+const JMA = 'https://www.jma.go.jp/bosai/jmatile/data/nowc/';
+const PAST = 6;            // frames of history (6 x 5 min = 30 min)
+const STEP_MS = 450;       // animation speed
+const $ = id => document.getElementById(id);
+const msg = t => { $('msg').textContent = t; $('msg').style.display = t ? 'block' : 'none'; };
+let saved = null;
+try { saved = JSON.parse(localStorage.getItem('pos')); } catch (e) {}
+const start = saved || [35.681, 139.767]; // Tokyo station until we know better
+
+// JMA nowcast tiles exist only at even zoom levels, so snap zoom to even numbers.
+const map = L.map('map', { zoomControl: false, zoomSnap: 2, zoomDelta: 2, minZoom: 4, maxZoom: 12, attributionControl: true })
+  .setView(start, 8);
+map.attributionControl.setPrefix(false);
+L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', {
+  maxZoom: 12, maxNativeZoom: 12, attribution: '地理院タイル', className: 'base'
+}).addTo(map);
+
+const me = L.marker(start, { icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [14, 14] }), interactive: false });
+if (saved) me.addTo(map);
+
+function locate(recenter) {
+  if (!navigator.geolocation) return;
+  navigator.geolocation.getCurrentPosition(p => {
+    const ll = [p.coords.latitude, p.coords.longitude];
+    try { localStorage.setItem('pos', JSON.stringify(ll)); } catch (e) {}
+    me.setLatLng(ll).addTo(map);
+    if (recenter || !saved) map.setView(ll, map.getZoom());
+    saved = ll;
+  }, () => {}, { enableHighAccuracy: false, maximumAge: 600000, timeout: 8000 });
+}
+locate(false);
+$('loc').onclick = () => locate(true);
+
+// Legend (JMA rainfall intensity colours, mm/h)
+$('legend').innerHTML = [['80','#b40068'],['50','#ff2800'],['30','#ff9900'],['20','#faf500'],['10','#0041ff'],['5','#218cff'],['1','#a0d2ff']]
+  .map(([v, c]) => `<span><i style="background:${c}"></i>${v}</span>`).join('');
+
+// ---------- frames ----------
+let frames = [], layers = [], cur = -1, timer = null, nowIdx = 0, source = 'jma';
+
+const ts = s => Date.UTC(+s.slice(0,4), +s.slice(4,6)-1, +s.slice(6,8), +s.slice(8,10), +s.slice(10,12));
+const hhmm = ms => new Date(ms).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
+
+async function getJson(url) {
+  const r = await fetch(url, { cache: 'no-store' });
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+
+async function loadJma() {
+  const [n1, n2] = await Promise.all([getJson(JMA + 'targetTimes_N1.json'), getJson(JMA + 'targetTimes_N2.json').catch(() => [])]);
+  const past = n1.filter(t => t.basetime === t.validtime && (!t.elements || t.elements.includes('hrpns')))
+    .sort((a, b) => a.validtime.localeCompare(b.validtime)).slice(-(PAST + 1));
+  if (!past.length) throw new Error('no frames');
+  const base = past[past.length - 1].basetime;
+  const fut = n2.filter(t => t.basetime === base && t.validtime > base && (!t.elements || t.elements.includes('hrpns')))
+    .sort((a, b) => a.validtime.localeCompare(b.validtime));
+  const mk = (t, f) => ({ t: ts(t.validtime), fut: f,
+    url: `${JMA}${t.basetime}/none/${t.validtime}/surf/hrpns/{z}/{x}/{y}.png`, maxNative: 10 });
+  return past.map(t => mk(t, false)).concat(fut.map(t => mk(t, true)));
+}
+
+async function loadRainViewer() {
+  const j = await getJson('https://api.rainviewer.com/public/weather-maps.json');
+  const all = (j.radar.past || []).slice(-(PAST + 1)).map(f => ({ ...f, fut: false }))
+    .concat((j.radar.nowcast || []).map(f => ({ ...f, fut: true })));
+  return all.map(f => ({ t: f.time * 1000, fut: f.fut, url: `${j.host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`, maxNative: 7 }));
+}
+
+function layerFor(i) {
+  if (!layers[i]) {
+    const f = frames[i];
+    layers[i] = L.tileLayer(f.url, { opacity: 0, maxNativeZoom: f.maxNative, maxZoom: 12, minZoom: 4,
+      attribution: source === 'jma' ? '気象庁' : 'RainViewer', keepBuffer: 0, updateWhenIdle: true }).addTo(map);
+  }
+  return layers[i];
+}
+
+function show(i) {
+  if (i === cur) return;
+  layerFor(i).setOpacity(0.75);
+  if (cur >= 0 && layers[cur]) layers[cur].setOpacity(0);
+  cur = i;
+  const f = frames[i];
+  $('slider').value = i;
+  $('time').className = f.fut ? 'f' : '';
+  const d = Math.round((f.t - frames[nowIdx].t) / 60000);
+  $('time').innerHTML = `<b>${hhmm(f.t)}</b><small>${d === 0 ? '最新 (観測)' : (d > 0 ? '+' + d + '分 予報' : d + '分')}</small>`;
+}
+
+function preloadAll() { frames.forEach((_, i) => layerFor(i)); }
+
+function play(on) {
+  clearInterval(timer); timer = null;
+  $('play').textContent = on ? '❚❚' : '▶';
+  if (!on) return;
+  preloadAll();
+  timer = setInterval(() => show((cur + 1) % frames.length), STEP_MS);
+}
+
+$('play').onclick = () => play(!timer);
+$('slider').oninput = e => { play(false); preloadAll(); show(+e.target.value); };
+
+async function refresh() {
+  msg('');
+  let fr;
+  try { fr = await loadJma(); source = 'jma'; }
+  catch (e) {
+    try { fr = await loadRainViewer(); source = 'rv'; msg('JMA unavailable, using RainViewer'); }
+    catch (e2) { msg('Radar data unavailable. Check connection.'); return; }
+  }
+  if (frames.length && fr[fr.length - 1].url === frames[frames.length - 1].url && fr.length === frames.length) return; // unchanged
+  play(false);
+  layers.forEach(l => l && map.removeLayer(l));
+  layers = []; cur = -1; frames = fr;
+  nowIdx = frames.findIndex(f => f.fut) - 1;
+  if (nowIdx < 0) nowIdx = frames.length - 1;
+  $('slider').max = frames.length - 1;
+  show(nowIdx);
+  // Warm the other frames once the latest one is on screen, so Play is smooth.
+  layers[nowIdx].once('load', () => setTimeout(preloadAll, 300));
+}
+refresh();
+setInterval(() => { if (!document.hidden) refresh(); }, 120000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); locate(false); } });
+
+// ---------- widget helper ----------
+function tileXY(lat, lon, z) {
+  const n = 2 ** z, r = lat * Math.PI / 180;
+  return [(lon + 180) / 360 * n, (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n];
+}
+$('wbtn').onclick = () => {
+  const [lat, lon] = saved || start, z = 8;
+  const [fx, fy] = tileXY(lat, lon, z);
+  // 2x2 block of tiles chosen so that your location is near the middle
+  const x0 = Math.round(fx) - 1, y0 = Math.round(fy) - 1;
+  const tv = '$wg("' + JMA + 'targetTimes_N1.json", json, ".[0].basetime")$';
+  let rows = '';
+  for (const [dx, dy, name] of [[0,0,'top-left'],[1,0,'top-right'],[0,1,'bottom-left'],[1,1,'bottom-right']]) {
+    const x = x0 + dx, y = y0 + dy;
+    rows += `<h3>${name}</h3>Base map image URL:<textarea readonly>https://cyberjapandata.gsi.go.jp/xyz/pale/${z}/${x}/${y}.png</textarea>
+Radar image URL (formula):<textarea readonly>${JMA}$gv(t)$/none/$gv(t)$/surf/hrpns/${z}/${x}/${y}.png</textarea>`;
+  }
+  const px = ((fx - x0) * 50).toFixed(0), py = ((fy - y0) * 50).toFixed(0);
+  $('wpanel').innerHTML = `<button id="wclose">✕ Close</button>
+<h2>KWGT widget values</h2>
+<p>For your saved location ${lat.toFixed(3)}, ${lon.toFixed(3)} (zoom ${z}). Your position is about ${px}% across and ${py}% down the 2×2 grid. Re-open this after moving house.</p>
+<h3>Global variable "t" (Text)</h3><textarea readonly>${tv}</textarea>
+<p>Single-tile shortcut: use only the tile at x=${Math.floor(fx)}, y=${Math.floor(fy)} (replace the numbers in the top-left URLs).</p>
+${rows}
+<h3>Tap action (Open link)</h3><textarea readonly>${location.href.split('#')[0]}</textarea>`;
+  $('wpanel').style.display = 'block';
+  $('wclose').onclick = () => $('wpanel').style.display = 'none';
+};
+
+if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js'));
+})();
+</script>
+</body>
+</html>

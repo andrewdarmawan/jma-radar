@@ -1,0 +1,52 @@
+# 雨雲 Radar: fast PWA + Android widget
+
+## The app
+
+Files: `index.html`, `sw.js`, `manifest.webmanifest`, `leaflet.js`/`leaflet.css` (bundled, no CDN), two icons. About 50 KB gzipped in total.
+
+- Opens on your last known location immediately, then refines with GPS.
+- Shows the latest JMA high-resolution nowcast (高解像度降水ナウキャスト) frame first, then preloads the last 30 minutes of observations plus the JMA forecast out to +60 minutes. ▶ plays the loop, the slider scrubs. Future frames show in orange as "+N分 予報".
+- Base map is GSI 地理院タイル (pale), radar is JMA's own tiles. If JMA's time list can't be fetched, it falls back to RainViewer (past frames only, lower zoom).
+- Zoom snaps to even levels (4 to 12), because JMA currently serves nowcast tiles only at even zooms.
+- Refreshes itself every 2 minutes while open and whenever you return to it.
+
+### Install on Android
+1. Open the hosted URL in Chrome.
+2. Menu ⋮ → **Add to Home screen** → **Install**.
+3. Allow location the first time.
+
+### Speed (measured in a headless Pixel 7 emulation with JMA responses simulated at 80 ms)
+- First launch: radar visible in about 0.5 s.
+- Later launches: app shell comes from the service worker cache. Radar visible in about 0.2 s plus however long JMA takes to answer.
+- On a real phone over 4G/5G expect roughly 1 to 2 seconds to the first radar frame. The app itself is near-instant; the remaining time is the network round trips to JMA.
+
+## The widget (KWGT)
+
+Android's built-in widget update schedule has a 30-minute minimum (`updatePeriodMillis`), so ordinary widgets can't show radar that's minutes old. KWGT runs its own update service and can refresh much more often. JMA publishes a new frame every 5 minutes, so 5 to 15 minutes is the useful range. Android's battery saver (Doze) still delays background updates while the screen is off; the widget usually catches up when you unlock.
+
+Setup (one-time, about 10 minutes):
+1. Install **KWGT** (and KWGT Pro, a one-time purchase of a few hundred yen, needed to load custom web formulas and save your widget).
+2. Open the radar app → tap **Widget**. It shows the exact values for your location. Keep that screen open (or copy the values somewhere).
+3. Long-press home screen → Widgets → KWGT → drag a 4×4 (or 2×2) widget onto the screen. Tap it to open the editor.
+4. **Globals** tab → **+** → Text → name it `t` → paste the formula from the app:
+   `$wg("https://www.jma.go.jp/bosai/jmatile/data/nowc/targetTimes_N1.json", json, ".[0].basetime")$`
+   This fetches JMA's latest observation time.
+5. **Items** tab → **+** → **Stack Layer**, set Stack to a 2×2 grid (or use an Overlap group per tile).
+6. For each of the four tiles: add an **Overlap Group**, then inside it add two **Image** items:
+   - First image: bitmap = the "Base map image URL" from the app.
+   - Second image: bitmap → formula → paste the "Radar image URL (formula)". Set alpha to about 75%.
+   For a simpler single-tile widget, use only the single tile the app names.
+7. Optional: add a small Text item with `$gv(t)$` so you can see which UTC frame time the widget is showing.
+8. Touch → **Open link** → the app URL from the panel, so tapping the widget opens the full radar.
+9. Save (💾).
+
+Make it refresh reliably:
+- KWGT settings → **Advanced** → Update mode → **Fast** (the Kustom docs say this allows near-real-time updates at some battery cost).
+- KWGT settings → Web/RSS refresh interval → shortest option.
+- Android Settings → Apps → KWGT → Battery → **Unrestricted**.
+- Add a Touch action → Kustom Action → **Force Web/RSS update** on the time label as a manual refresh.
+
+Untested parts: I couldn't reach JMA from my build environment, so the `$wg` JSON path (`.[0].basetime`) assumes JMA's time list puts the newest entry first, as community code does. If the widget shows a blank radar layer, check the value of `t` in KWGT's Globals tab; it should be a 14-digit time like `20261201023000`.
+
+## Zero-effort alternative
+Yahoo!天気 should have a native 雨雲レーダー home-screen widget using JMA data (I haven't checked the current version). It needs no setup and the widget itself has no ads, but the app does. Worth trying first if the KWGT setup feels like too much.
