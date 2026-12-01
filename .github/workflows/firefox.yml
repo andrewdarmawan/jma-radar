@@ -1,0 +1,85 @@
+name: Firefox extension
+
+on:
+  push:
+    paths:
+      - 'firefox/**'
+      - 'leaflet.js'
+      - 'leaflet.css'
+      - '.github/workflows/firefox.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Only one main-branch publish at a time; a newer push cancels an older run.
+concurrency:
+  group: firefox-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  WEB_EXT: web-ext@10.8.0
+  XPI_URL: https://github.com/${{ github.repository }}/releases/download/firefox-latest/jma-radar-firefox.xpi
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      PUBLISH: ${{ github.ref == 'refs/heads/main' }}
+      # Every signed upload needs a new version number, so the run number is the patch version.
+      VERSION: 1.0.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build
+        run: firefox/build.sh "$VERSION"
+
+      - name: Lint
+        run: npx --yes "$WEB_EXT" lint --source-dir firefox/dist --self-hosted
+
+      - name: Sign with Mozilla (unlisted, main only)
+        if: env.PUBLISH == 'true'
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          if [ -z "$WEB_EXT_API_KEY" ] || [ -z "$WEB_EXT_API_SECRET" ]; then
+            echo "::error::Add the AMO_JWT_ISSUER and AMO_JWT_SECRET secrets (see firefox/README.md) to sign and publish."
+            exit 1
+          fi
+          npx --yes "$WEB_EXT" sign --source-dir firefox/dist --artifacts-dir firefox/web-ext-artifacts \
+            --channel unlisted --approval-timeout 1200000
+          cp firefox/web-ext-artifacts/*.xpi jma-radar-firefox.xpi
+          # Firefox checks this file daily (manifest update_url) and installs newer builds by itself.
+          python3 - <<'PY'
+          import hashlib, json, os
+          h = hashlib.sha256(open('jma-radar-firefox.xpi', 'rb').read()).hexdigest()
+          json.dump({"addons": {"jma-radar@andrewdarmawan.github.io": {"updates": [
+              {"version": os.environ["VERSION"], "update_link": os.environ["XPI_URL"], "update_hash": "sha256:" + h}]}}},
+              open('updates.json', 'w'), indent=2)
+          PY
+          cat updates.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jma-radar-firefox
+          path: |
+            firefox/dist
+            jma-radar-firefox.xpi
+            updates.json
+          if-no-files-found: ignore
+
+      - name: Publish as the "firefox-latest" release (main only)
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete firefox-latest --yes --cleanup-tag || true
+          gh release create firefox-latest jma-radar-firefox.xpi updates.json \
+            --target "$GITHUB_SHA" --latest=false \
+            --title "Firefox extension $VERSION" \
+            --notes "Mozilla-signed 雨雲 Radar extension, built from main @ ${GITHUB_SHA::7}. Install: open ${XPI_URL} in Firefox. Steps: see firefox/README.md."

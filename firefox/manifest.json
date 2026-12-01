@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "雨雲 Radar",
+  "version": "1.0.0",
+  "description": "JMA rain radar, the next hours of forecast and a rain badge for your saved places in Japan.",
+  "homepage_url": "https://andrewdarmawan.github.io/jma-radar/",
+  "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "96": "icons/icon-96.png", "128": "icons/icon-128.png" },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "雨雲 Radar",
+    "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png" }
+  },
+  "background": { "scripts": ["shared.js", "background.js"] },
+  "permissions": ["storage", "alarms", "geolocation"],
+  "host_permissions": ["https://www.jma.go.jp/*"],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "jma-radar@andrewdarmawan.github.io",
+      "strict_min_version": "140.0",
+      "update_url": "https://github.com/andrewdarmawan/jma-radar/releases/download/firefox-latest/updates.json",
+      "data_collection_permissions": { "required": ["none"] }
+    }
+  }
+}

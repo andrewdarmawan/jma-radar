@@ -1,0 +1,61 @@
+:root{--bg:#0b1220;--fg:#e8eef7;--mut:#8da2bf;--acc:#4fc3f7;--fut:#ffb74d;--card:#13203a;--line:#22324f;--rain:#5aa9ff}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.3 system-ui,sans-serif}
+body{width:400px;overflow-x:hidden}
+button{background:#1b2a44;color:var(--fg);border:0;border-radius:8px;height:34px;min-width:34px;font-size:15px;font-family:inherit;cursor:pointer}
+button:hover{background:#243656}
+input{font:inherit}
+/* place chips */
+#top{display:flex;gap:5px;padding:6px 8px;overflow-x:auto;scrollbar-width:none;white-space:nowrap;align-items:center}
+.chip{height:28px;min-width:0;font-size:13px;padding:0 10px;border-radius:14px;flex:0 0 auto;background:var(--card);border:1px solid var(--line)}
+.chip.on,.chip.on:hover{background:var(--acc);color:#04121f;border-color:var(--acc);font-weight:600}
+.chip.tmp{border-style:dashed}
+/* map */
+#mapbox{position:relative;height:260px}
+#map{position:absolute;inset:0;background:#dfe6ee}
+#legend{position:absolute;right:5px;top:5px;z-index:500;display:flex;flex-direction:column;font-size:9px;color:#222;background:#fffc;border-radius:5px;padding:2px 4px}
+#legend i{display:inline-block;width:9px;height:9px;margin-right:3px;vertical-align:-1px}
+#msg{position:absolute;left:6px;top:6px;z-index:500;background:#000a;color:#fff;padding:3px 7px;border-radius:5px;font-size:11px;display:none}
+.me{width:14px;height:14px;border-radius:50%;background:#1976d2;border:3px solid #fff;box-shadow:0 0 4px #0008;box-sizing:border-box}
+.me.pin{background:#e53935}
+.leaflet-control-attribution{font-size:9px}
+#bar{height:44px;padding:0 8px;display:flex;align-items:center;gap:8px}
+#time{min-width:84px;font-variant-numeric:tabular-nums}
+#time b{display:block;font-size:15px}#time small{color:var(--mut);font-size:11px}
+#time.f b{color:var(--fut)}
+#slider{flex:1;accent-color:var(--acc);min-width:0}
+/* nowcast line */
+#nc{margin:0 8px 6px;padding:5px 9px;border-radius:8px;background:var(--card);border:1px solid var(--line);font-size:12px;display:none}
+#nc.wet{border-color:var(--rain)}
+#nc.soon{border-color:var(--fut)}
+/* forecast */
+#fch{display:flex;gap:8px;align-items:baseline;padding:0 10px 4px;color:var(--mut);font-size:11px}
+#fch b{color:var(--fg);font-size:13px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#fch a{color:var(--acc);text-decoration:none}
+#hrs{display:flex;overflow-x:auto;background:var(--card);border-top:1px solid var(--line);font-variant-numeric:tabular-nums;scrollbar-width:thin;scrollbar-color:var(--line) var(--card)}
+.hc,.hl{flex:0 0 40px;display:grid;grid-template-rows:15px 24px 18px 16px 17px 15px 16px;align-items:center;justify-items:center;padding:4px 0;font-size:11px}
+.hl{flex-basis:32px;position:sticky;left:0;z-index:1;background:var(--card);color:var(--mut);font-size:9px;border-right:1px solid var(--line)}
+.hc.d0{border-left:1px solid #3b4f75}
+.hc .t{color:var(--mut)}
+.hc .d{color:var(--acc);font-weight:600}
+.hc .i{font-size:17px}
+.hc .tp{font-size:13px}
+.hc .p{color:var(--rain)}
+.hc .mm{position:relative;width:28px;height:15px;display:flex;align-items:flex-end;justify-content:center}
+.hc .mm i{position:absolute;left:3px;right:3px;bottom:0;background:var(--rain);opacity:.45;border-radius:2px 2px 0 0}
+.hc .mm span{position:relative;font-size:10px}
+.w i{display:inline-block;font-style:normal}
+.wet{color:var(--rain)}
+.hint{color:var(--mut);font-size:12px;padding:10px}
+/* search / manage sheet */
+.sheet{display:none;position:fixed;inset:0;z-index:1000;background:var(--bg);overflow:auto;padding:10px 12px 20px}
+.sheet.open{display:block}
+#qrow{display:flex;gap:6px}
+#q{flex:1;min-width:0;height:34px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);padding:0 10px;font-size:14px}
+.sec{color:var(--mut);font-size:11px;margin:14px 2px 4px}
+.row{display:flex;align-items:center;gap:6px;padding:6px 4px;border-bottom:1px solid var(--line)}
+.row .nm{flex:1;min-width:0}
+.row .nm small{display:block;color:var(--mut);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row button{height:30px;min-width:30px;font-size:13px;padding:0 9px}
+.row input{flex:1;min-width:0;height:30px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--fg);padding:0 9px}
+.go{cursor:pointer}
+.go:hover{background:var(--card)}
