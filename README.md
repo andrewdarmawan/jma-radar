@@ -1,4 +1,6 @@
-# 雨雲 Radar: fast PWA + Android widget
+# 雨雲 Radar: fast PWA + Android widget + Firefox extension
+
+Firefox toolbar popup with a rain badge: see [firefox/README.md](firefox/README.md).
 
 ## The app
 

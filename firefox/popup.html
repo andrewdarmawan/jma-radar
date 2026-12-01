@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>雨雲 Radar</title>
+<link rel="stylesheet" href="leaflet.css">
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<div id="top"></div>
+<div id="mapbox">
+  <div id="map"></div>
+  <div id="msg"></div>
+  <div id="legend"></div>
+</div>
+<div id="bar">
+  <button id="play" aria-label="Play">▶</button>
+  <div id="time"><b>--:--</b><small>loading</small></div>
+  <input id="slider" type="range" min="0" max="0" value="0">
+</div>
+<div id="nc"></div>
+<div id="fch"><b id="fcp"></b><span id="fcu"></span><a id="full" href="#" title="Open the full app with the 7-day forecast">Full app ↗</a></div>
+<div id="hrs"></div>
+<div id="sheet" class="sheet">
+  <div id="qrow"><input id="q" type="search" placeholder="Search place (渋谷, Kyoto, 札幌駅…)" autocomplete="off"><button id="qx" aria-label="Close">✕</button></div>
+  <div id="save"></div>
+  <div id="res"></div>
+  <div class="sec">Saved places</div>
+  <div id="saved"></div>
+</div>
+<script src="leaflet.js"></script>
+<script src="shared.js"></script>
+<script src="popup.js"></script>
+</body>
+</html>
