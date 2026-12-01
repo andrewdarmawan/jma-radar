@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">雨雲 Radar</string>
+    <string name="widget_name">雨雲 Radar</string>
+    <string name="widget_desc">Latest JMA rain radar around you</string>
+</resources>

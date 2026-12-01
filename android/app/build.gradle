@@ -1,0 +1,47 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'io.github.andrewdarmawan.jmaradar'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'io.github.andrewdarmawan.jmaradar'
+        minSdk 26
+        targetSdk 34
+        // CI passes the run number so each build installs over the previous one.
+        versionCode((System.getenv('VERSION_CODE') ?: '1') as int)
+        versionName "1.0.${System.getenv('VERSION_CODE') ?: '0'}"
+    }
+
+    signingConfigs {
+        // A fixed key, committed to the repo, so every CI build can be installed
+        // over the previous one. Only meant for personal sideloading.
+        sideload {
+            storeFile file('../sideload.jks')
+            storePassword 'jmaradar'
+            keyAlias 'sideload'
+            keyPassword 'jmaradar'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            signingConfig signingConfigs.sideload
+        }
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
