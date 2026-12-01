@@ -21,7 +21,7 @@ Updating: install a newer APK the same way; it installs over the old one and kee
 - **↗ button**: opens the full radar PWA (animation, forecast) at https://andrewdarmawan.github.io/jma-radar/.
 - Bottom-left label: time of the radar image. "RainViewer" appears when JMA was unreachable and the fallback was used.
 - **Next few hours** (when the widget is at least about 120 × 140 dp, e.g. 2×2 or bigger): a strip under the map with
-  3 to 6 hours, depending on width. Each column shows the hour (19時 = 18:00 to 19:00), weather, temperature, and
+  3 to 6 hours, depending on width. Each column shows the hour (19時 = temperature at 19:00, rain from 19:00 to 20:00), weather, temperature, and
   rain amount in mm when rain is expected, otherwise the chance of rain. Same Open-Meteo / JMA MSM data as the PWA.
   It is fetched at most every 30 minutes (two small JSON requests in parallel, also after a failure), only when a widget is big enough to show it, and hides itself if no forecast newer than 6 hours is available.
 - Open the app to update your location or change the map size (130 km across by default).

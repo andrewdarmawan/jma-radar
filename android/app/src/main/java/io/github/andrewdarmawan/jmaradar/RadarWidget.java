@@ -268,7 +268,7 @@ public class RadarWidget extends AppWidgetProvider {
             }
             Forecast.Hour h = hs.get(i);
             v.setViewVisibility(COL[i], View.VISIBLE);
-            v.setTextViewText(CELL[i][0], i == 0 ? "Now" : h.label()); // 19時 = rain from 18:00 to 19:00
+            v.setTextViewText(CELL[i][0], i == 0 ? "Now" : h.label()); // 19時: temperature at 19:00, rain from 19:00 to 20:00
             v.setTextViewText(CELL[i][1], Forecast.icon(h.code, h.day));
             v.setTextViewText(CELL[i][2], Math.round(h.temp) + "°");
             String rain = h.mm >= 0.1 ? (h.mm < 10 ? String.format(java.util.Locale.ROOT, "%.1fmm", h.mm) : Math.round(h.mm) + "mm")

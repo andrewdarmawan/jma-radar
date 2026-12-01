@@ -400,20 +400,25 @@ async function fetchForecast(p) {
   const q = `latitude=${p.lat.toFixed(2)}&longitude=${p.lon.toFixed(2)}&timezone=auto&timeformat=unixtime&forecast_days=8`;
   const [m, pr] = await Promise.all([
     getJson(`${OM}?${q}&models=jma_seamless&wind_speed_unit=ms` +
-      '&forecast_hours=54&hourly=temperature_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m,is_day' +
+      '&current=temperature_2m,wind_speed_10m,wind_direction_10m,is_day' +
+      '&forecast_hours=55&hourly=temperature_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m,is_day' +
       '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max,wind_direction_10m_dominant'),
-    getJson(`${OM}?${q}&forecast_hours=54&hourly=precipitation_probability&daily=precipitation_probability_max`).catch(() => null)
+    getJson(`${OM}?${q}&forecast_hours=55&hourly=precipitation_probability&daily=precipitation_probability_max`).catch(() => null)
   ]);
   const hp = {}, dp = {};
   if (pr) {
     (pr.hourly.time || []).forEach((t, i) => hp[t] = pr.hourly.precipitation_probability[i]);
     (pr.daily.time || []).forEach((t, i) => dp[t] = pr.daily.precipitation_probability_max[i]);
   }
-  const H = m.hourly, D = m.daily;
+  const H = m.hourly, D = m.daily, C = m.current;
   return {
     off: m.utc_offset_seconds || 0,
-    h: H.time.map((t, i) => ({ t, tp: H.temperature_2m[i], mm: H.precipitation[i], c: H.weather_code[i],
-      ws: H.wind_speed_10m[i], wd: H.wind_direction_10m[i], day: H.is_day[i], p: hp[t] })),
+    // Latest 15-minute values for the "Now" column (null if the API leaves them out).
+    cur: C && C.temperature_2m != null ? { t: C.time, tp: C.temperature_2m, ws: C.wind_speed_10m, wd: C.wind_direction_10m, day: C.is_day } : null,
+    // Each column is the hour STARTING at t. Temperature, wind and is_day are instants valid at t; rain, rain chance
+    // and the weather code are for the preceding hour, so the t..t+1h values are on the row stamped t + 1h.
+    h: H.time.slice(0, -1).map((t, i) => ({ t, tp: H.temperature_2m[i], ws: H.wind_speed_10m[i], wd: H.wind_direction_10m[i],
+      day: H.is_day[i], mm: H.precipitation[i + 1], c: H.weather_code[i + 1], p: hp[t + 3600] })),
     d: D.time.map((t, i) => ({ t, c: D.weather_code[i], hi: D.temperature_2m_max[i], lo: D.temperature_2m_min[i],
       mm: D.precipitation_sum[i], ws: D.wind_speed_10m_max[i], wd: D.wind_direction_10m_dominant[i], p: dp[t] }))
   };
@@ -427,14 +432,17 @@ function renderHead() {
 function renderForecast(f) {
   const now = Date.now() / 1000;
   const loc = t => new Date((t + f.off) * 1000); // read with getUTC* to get the place's local time
-  let s = f.h.findIndex(h => h.t > now); // rain and rain chance are for the hour ending at t (19時 = 18:00–19:00)
+  let s = f.h.findIndex(h => h.t + 3600 > now); // the hour in progress
   if (s < 0) s = 0;
   const hs = f.h.slice(s, s + 48);
+  // "Now" shows the current temperature and wind rather than the top of the hour's, when they are for this hour.
+  if (hs.length && f.cur && f.cur.t >= hs[0].t && f.cur.t < hs[0].t + 3600)
+    hs[0] = { ...hs[0], tp: f.cur.tp, ws: f.cur.ws ?? hs[0].ws, wd: f.cur.wd ?? hs[0].wd, day: f.cur.day ?? hs[0].day };
   shownStart = hs.length ? hs[0].t : 0;
   const maxMm = Math.max(4, ...hs.map(h => h.mm || 0));
   let html = '<div class="hl"><span></span><span></span><span>°C</span><span>%</span><span>mm</span><span></span><span>m/s</span></div>';
   hs.forEach((h, i) => {
-    const d = loc(h.t), hr = d.getUTCHours();
+    const d = loc(h.t), hr = d.getUTCHours(); // "19時": temperature at 19:00, rain from 19:00 to 20:00
     const top = i === 0 ? '<span class="d">Now</span>' : hr === 0 ? `<span class="d">${d.getUTCMonth() + 1}/${d.getUTCDate()}</span>` : `<span class="t">${hr}時</span>`;
     const mm = fmtMm(h.mm);
     html += `<div class="hc${hr === 0 && i ? ' d0' : ''}">${top}<span class="i">${WX(h.c)[h.day === 0 ? 1 : 0]}</span>
@@ -459,8 +467,8 @@ function renderForecast(f) {
 }
 
 // Last forecasts for up to 8 places, so switching between saved places is instant.
-const fcCache = () => load('fc2', {});
-const firstHour = f => (f.h.find(h => h.t > Date.now() / 1000) || {}).t || 0;
+const fcCache = () => load('fc3', {});
+const firstHour = f => (f.h.find(h => h.t + 3600 > Date.now() / 1000) || {}).t || 0;
 let inflight = {}, shownStart = 0;
 async function forecast(placeChanged) {
   const p = here, key = fcKey(p), seq = ++fcSeq;
@@ -475,7 +483,7 @@ async function forecast(placeChanged) {
     const f = await (inflight[key] || (inflight[key] = fetchForecast(p).finally(() => delete inflight[key])));
     const all = fcCache(); all[key] = { at: Date.now(), f };
     Object.keys(all).sort((a, b) => all[b].at - all[a].at).slice(8).forEach(k => delete all[k]);
-    store('fc2', all);
+    store('fc3', all);
     if (seq !== fcSeq) return;
     fcAt = all[key].at; renderHead(); renderForecast(f);
   } catch (e) {
@@ -485,7 +493,7 @@ async function forecast(placeChanged) {
 }
 
 // ---------- start ----------
-try { localStorage.removeItem('fc'); } catch (e) {} // old single-place cache
+try { localStorage.removeItem('fc'); localStorage.removeItem('fc2'); } catch (e) {} // older caches (different hour pairing)
 renderChips(); renderHead();
 refresh();
 forecast(true);
