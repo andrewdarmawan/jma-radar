@@ -35,6 +35,7 @@ input{font:inherit}
 #legend i{display:inline-block;width:10px;height:10px;margin-right:3px;vertical-align:-1px}
 #msg{position:absolute;left:8px;top:8px;z-index:500;background:#000a;color:#fff;padding:4px 8px;border-radius:6px;font-size:12px;display:none}
 #wbtn{position:absolute;left:10px;bottom:10px;z-index:500;font-size:13px;padding:0 10px;height:36px}
+.me.pin{background:#e53935}
 .me{width:14px;height:14px;border-radius:50%;background:#1976d2;border:3px solid #fff;box-shadow:0 0 4px #0008;box-sizing:border-box}
 /* forecast */
 #fc{padding:0 0 calc(24px + env(safe-area-inset-bottom))}
@@ -53,10 +54,10 @@ input{font:inherit}
 .hc .mm{position:relative;width:30px;height:16px;display:flex;align-items:flex-end;justify-content:center}
 .hc .mm i{position:absolute;left:3px;right:3px;bottom:0;background:var(--rain);opacity:.45;border-radius:2px 2px 0 0}
 .hc .mm span{position:relative;font-size:11px}
-.hc .w i{display:inline-block;font-style:normal}
+.w i{display:inline-block;font-style:normal}
 .wet{color:var(--rain)}
 #days{margin:10px 8px 0;background:var(--card);border-radius:12px;border:1px solid var(--line)}
-.dr{display:grid;grid-template-columns:62px 28px 1fr 44px 44px 46px;align-items:center;gap:4px;padding:7px 10px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+.dr{display:grid;grid-template-columns:58px 26px 1fr 38px 34px 44px;align-items:center;gap:4px;padding:7px 10px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
 .dr:first-child{border-top:0}
 .dr .n small{color:var(--mut);margin-left:3px}
 .dr .i{font-size:19px;text-align:center}
@@ -66,6 +67,8 @@ input{font:inherit}
 .dr .lo{color:var(--mut)}
 .dr .p,.dr .mm{text-align:right;color:var(--rain)}
 .dr .w{text-align:right;color:var(--mut);font-size:12px}
+.dh{color:var(--mut);font-size:10px;padding:5px 10px 0}
+.dh span{text-align:right}
 .sun{color:#e57373}.sat{color:#64b5f6}
 #src{color:var(--mut);font-size:11px;padding:8px 12px}
 #src a{color:var(--mut)}
@@ -144,12 +147,15 @@ L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', {
   maxZoom: 12, maxNativeZoom: 12, attribution: '地理院タイル', className: 'base'
 }).addTo(map);
 const me = L.marker([here.lat, here.lon], { icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [14, 14] }), interactive: false }).addTo(map);
+const setDot = () => { const el = me.getElement(); if (el) el.firstChild.classList.toggle('pin', !here.gps); };
+setDot();
 
 function select(p, opts = {}) {
   const moved = !same(p, here), far = Math.abs(p.lat - here.lat) + Math.abs(p.lon - here.lon) > 0.01;
   here = { name: p.name, lat: +p.lat, lon: +p.lon, ...(p.gps ? { gps: true } : {}) };
   store('here', here);
   me.setLatLng([here.lat, here.lon]);
+  setDot();
   if (far || opts.recenter) map.setView([here.lat, here.lon], map.getZoom());
   renderChips();
   if (moved || opts.force) forecast(true);
@@ -195,13 +201,18 @@ $('top').onclick = e => {
 };
 
 // ---------- search / manage sheet ----------
+// Android back closes an open sheet instead of leaving the app.
+function pushSheet() { if (!history.state || !history.state.sheet) history.pushState({ sheet: 1 }, ''); }
+addEventListener('popstate', () => { $('sheet').classList.remove('open'); $('wpanel').classList.remove('open'); $('q').blur(); });
+const closeAny = () => { if (history.state && history.state.sheet) history.back(); else { $('sheet').classList.remove('open'); $('wpanel').classList.remove('open'); } };
 function openSheet() {
+  pushSheet();
   $('sheet').classList.add('open');
   $('q').value = ''; $('res').innerHTML = ''; $('save').style.display = '';
   renderSave(); renderSaved();
   setTimeout(() => $('q').focus(), 50);
 }
-const closeSheet = () => { $('sheet').classList.remove('open'); $('q').blur(); };
+const closeSheet = () => { $('q').blur(); closeAny(); };
 $('qx').onclick = closeSheet;
 
 function renderSave() {
@@ -239,24 +250,27 @@ $('saved').onclick = e => {
   store('places', places); renderSaved(); renderSave(); renderChips();
 };
 
-let results = [], qTimer = null, qSeq = 0;
+let results = [], qTimer = null, qSeq = 0, qAbort = null;
 const hasJa = s => /[぀-ヿ㐀-鿿]/.test(s);
-$('q').oninput = () => { clearTimeout(qTimer); qTimer = setTimeout(search, 300); };
-$('q').onkeydown = e => { if (e.key === 'Enter') { clearTimeout(qTimer); search(); } };
+$('q').oninput = e => { if (e.isComposing) return; clearTimeout(qTimer); qTimer = setTimeout(search, 300); }; // wait for IME conversion (しぶ → 渋谷)
+$('q').addEventListener('compositionend', () => { clearTimeout(qTimer); qTimer = setTimeout(search, 300); });
+$('q').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { clearTimeout(qTimer); search(); } };
 
 async function search() {
   const q = $('q').value.trim(), seq = ++qSeq;
+  if (qAbort) qAbort.abort();
+  const sig = (qAbort = new AbortController()).signal;
   $('save').style.display = q ? 'none' : '';
   if (!q) { $('res').innerHTML = ''; return; }
   $('res').innerHTML = '<div id="hint">Searching…</div>';
   // Open-Meteo knows cities, towns and landmarks in many languages; GSI knows every Japanese address.
   const om = q.length < 2 ? Promise.resolve([]) :
-    getJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=8&language=ja&format=json`)
+    getJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=8&language=ja&format=json`, sig)
       .then(j => (j.results || []).map(r => ({ name: r.name, lat: r.latitude, lon: r.longitude,
         sub: [r.admin1, r.admin2, r.country_code !== 'JP' ? r.country : ''].filter(Boolean).join(' · '), jp: r.country_code === 'JP' })))
       .catch(() => []);
   const gsi = !hasJa(q) ? Promise.resolve([]) :
-    getJson(`https://msearch.gsi.go.jp/address-search/AddressSearch?q=${encodeURIComponent(q)}`)
+    getJson(`https://msearch.gsi.go.jp/address-search/AddressSearch?q=${encodeURIComponent(q)}`, sig)
       .then(j => (j || []).slice(0, 8).map(f => ({ name: f.properties.title, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], sub: '住所', jp: true })))
       .catch(() => []);
   const [a, b] = await Promise.all([om, gsi]);
@@ -290,8 +304,8 @@ let frames = [], layers = [], cur = -1, timer = null, nowIdx = 0, source = 'jma'
 const ts = s => Date.UTC(+s.slice(0,4), +s.slice(4,6)-1, +s.slice(6,8), +s.slice(8,10), +s.slice(10,12));
 const hhmm = ms => new Date(ms).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
 
-async function getJson(url) {
-  const r = await fetch(url, { cache: 'no-store' });
+async function getJson(url, signal) {
+  const r = await fetch(url, { cache: 'no-store', signal });
   if (!r.ok) throw new Error(r.status);
   return r.json();
 }
@@ -386,9 +400,9 @@ async function fetchForecast(p) {
   const q = `latitude=${p.lat.toFixed(2)}&longitude=${p.lon.toFixed(2)}&timezone=auto&timeformat=unixtime&forecast_days=8`;
   const [m, pr] = await Promise.all([
     getJson(`${OM}?${q}&models=jma_seamless&wind_speed_unit=ms` +
-      '&hourly=temperature_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m,is_day' +
+      '&forecast_hours=54&hourly=temperature_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m,is_day' +
       '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max,wind_direction_10m_dominant'),
-    getJson(`${OM}?${q}&hourly=precipitation_probability&daily=precipitation_probability_max`).catch(() => null)
+    getJson(`${OM}?${q}&forecast_hours=54&hourly=precipitation_probability&daily=precipitation_probability_max`).catch(() => null)
   ]);
   const hp = {}, dp = {};
   if (pr) {
@@ -413,11 +427,12 @@ function renderHead() {
 function renderForecast(f) {
   const now = Date.now() / 1000;
   const loc = t => new Date((t + f.off) * 1000); // read with getUTC* to get the place's local time
-  let s = f.h.findIndex(h => h.t + 3600 > now);
+  let s = f.h.findIndex(h => h.t > now); // rain and rain chance are for the hour ending at t (19時 = 18:00–19:00)
   if (s < 0) s = 0;
   const hs = f.h.slice(s, s + 48);
+  shownStart = hs.length ? hs[0].t : 0;
   const maxMm = Math.max(4, ...hs.map(h => h.mm || 0));
-  let html = '<div class="hl"><span></span><span></span><span>°C</span><span>%</span><span>mm</span><span>m/s</span><span></span></div>';
+  let html = '<div class="hl"><span></span><span></span><span>°C</span><span>%</span><span>mm</span><span></span><span>m/s</span></div>';
   hs.forEach((h, i) => {
     const d = loc(h.t), hr = d.getUTCHours();
     const top = i === 0 ? '<span class="d">Now</span>' : hr === 0 ? `<span class="d">${d.getUTCMonth() + 1}/${d.getUTCDate()}</span>` : `<span class="t">${hr}時</span>`;
@@ -432,30 +447,37 @@ function renderForecast(f) {
   const today = loc(now).toISOString().slice(0, 10);
   let ds = f.d.filter(d => loc(d.t).toISOString().slice(0, 10) >= today).slice(0, 7);
   const lo = Math.min(...ds.map(d => d.lo ?? 99)), hi = Math.max(...ds.map(d => d.hi ?? -99)), span = Math.max(1, hi - lo);
-  $('days').innerHTML = ds.map((d, i) => {
+  $('days').innerHTML = '<div class="dr dh"><span></span><span></span><span>°C</span><span>%</span><span>mm</span><span>m/s</span></div>' + ds.map((d, i) => {
     const dt = loc(d.t), w = dt.getUTCDay();
     const name = i === 0 ? 'Today' : i === 1 ? 'Tmrw' : `<span class="${w === 0 ? 'sun' : w === 6 ? 'sat' : ''}">${DOW[w]}</span>`;
     const a = d.lo == null ? 0 : (d.lo - lo) / span * 100, b = d.hi == null ? 0 : (d.hi - lo) / span * 100;
     const mm = fmtMm(d.mm);
     return `<div class="dr"><span class="n">${name}<small>${dt.getUTCDate()}</small></span><span class="i">${WX(d.c)[0]}</span>
 <span class="tr"><span class="lo">${rnd(d.lo)}°</span><span class="bar"><i style="left:${a.toFixed(0)}%;right:${(100 - b).toFixed(0)}%"></i></span><span>${rnd(d.hi)}°</span></span>
-<span class="p">${d.p == null ? '–' : d.p + '%'}</span><span class="mm">${mm ? mm + 'mm' : ''}</span><span class="w">${arrow(d.wd)} ${rnd(d.ws)}</span></div>`;
+<span class="p">${d.p == null ? '–' : d.p + '%'}</span><span class="mm">${mm}</span><span class="w">${arrow(d.wd)} ${rnd(d.ws)}</span></div>`;
   }).join('');
 }
 
+// Last forecasts for up to 8 places, so switching between saved places is instant.
+const fcCache = () => load('fc2', {});
+const firstHour = f => (f.h.find(h => h.t > Date.now() / 1000) || {}).t || 0;
+let inflight = {}, shownStart = 0;
 async function forecast(placeChanged) {
   const p = here, key = fcKey(p), seq = ++fcSeq;
-  const c = load('fc', null);
+  const c = fcCache()[key];
   if (placeChanged || !fcAt) {
-    if (c && c.key === key && Date.now() - c.at < 6 * 3600e3) { fcAt = c.at; renderHead(); renderForecast(c.f); }
+    if (c && Date.now() - c.at < 6 * 3600e3) { fcAt = c.at; renderHead(); renderForecast(c.f); }
     else { fcAt = 0; renderHead(); $('hrs').innerHTML = '<div id="hint" style="padding:12px">Loading forecast…</div>'; $('days').innerHTML = ''; }
-  }
-  if (c && c.key === key && Date.now() - c.at < 10 * 60e3) { renderHead(); return; } // fresh enough
+  } else if (c && firstHour(c.f) !== shownStart) renderForecast(c.f); // roll "Now" forward without resetting a swipe
+  if (c && Date.now() - c.at < 10 * 60e3) { renderHead(); return; } // fresh enough
   try {
-    const f = await fetchForecast(p);
+    // Share one request when a GPS fix lands in the same grid cell while startup's request is still running.
+    const f = await (inflight[key] || (inflight[key] = fetchForecast(p).finally(() => delete inflight[key])));
+    const all = fcCache(); all[key] = { at: Date.now(), f };
+    Object.keys(all).sort((a, b) => all[b].at - all[a].at).slice(8).forEach(k => delete all[k]);
+    store('fc2', all);
     if (seq !== fcSeq) return;
-    fcAt = Date.now(); store('fc', { key, at: fcAt, f });
-    renderHead(); renderForecast(f);
+    fcAt = all[key].at; renderHead(); renderForecast(f);
   } catch (e) {
     if (seq !== fcSeq) return;
     if (!fcAt) $('hrs').innerHTML = '<div id="hint" style="padding:12px">Forecast unavailable. Check connection.</div>';
@@ -463,15 +485,16 @@ async function forecast(placeChanged) {
 }
 
 // ---------- start ----------
+try { localStorage.removeItem('fc'); } catch (e) {} // old single-place cache
 renderChips(); renderHead();
 refresh();
 forecast(true);
 if (here.gps || firstRun) locate(false);
-setInterval(() => { if (!document.hidden) refresh(); }, 120000);
+setInterval(() => { if (!document.hidden) { refresh(); forecast(false); } }, 120000);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
-  refresh();
-  if (here.gps) locate(false); else forecast(false);
+  refresh(); forecast(false); // no request while the cached forecast is under 10 minutes old
+  if (here.gps) locate(false);
 });
 
 // ---------- widget helper ----------
@@ -502,8 +525,9 @@ Radar image URL (formula):<textarea readonly>${JMA}$gv(t)$/none/$gv(t)$/surf/hrp
 <h2>Bigger widget (2×2 tiles, you near the middle)</h2>
 ${rows}
 <h3>Tap action (Open link)</h3><textarea readonly>${location.href.split('#')[0]}</textarea>`;
+  pushSheet();
   $('wpanel').classList.add('open');
-  $('wclose').onclick = () => $('wpanel').classList.remove('open');
+  $('wclose').onclick = closeAny;
 };
 
 if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js'));
