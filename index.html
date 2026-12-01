@@ -9,13 +9,24 @@
 <link rel="icon" href="icon-192.png">
 <link rel="preconnect" href="https://www.jma.go.jp" crossorigin>
 <link rel="preconnect" href="https://cyberjapandata.gsi.go.jp">
+<link rel="preconnect" href="https://api.open-meteo.com" crossorigin>
 <link rel="stylesheet" href="leaflet.css">
 <style>
-:root{--bg:#0b1220;--fg:#e8eef7;--mut:#8da2bf;--acc:#4fc3f7;--fut:#ffb74d}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px/1.3 system-ui,sans-serif;overflow:hidden}
-#map{position:absolute;inset:0 0 calc(64px + env(safe-area-inset-bottom)) 0;background:#dfe6ee}
-#bar{position:absolute;left:0;right:0;bottom:0;height:64px;padding:0 10px env(safe-area-inset-bottom);display:flex;align-items:center;gap:10px;background:var(--bg)}
-button{background:#1b2a44;color:var(--fg);border:0;border-radius:10px;height:44px;min-width:44px;font-size:18px}
+:root{--bg:#0b1220;--fg:#e8eef7;--mut:#8da2bf;--acc:#4fc3f7;--fut:#ffb74d;--card:#13203a;--line:#22324f;--rain:#5aa9ff}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.3 system-ui,sans-serif}
+body{overflow-x:hidden;overscroll-behavior-y:contain}
+button{background:#1b2a44;color:var(--fg);border:0;border-radius:10px;height:44px;min-width:44px;font-size:18px;font-family:inherit}
+input{font:inherit}
+/* place chips */
+#top{display:flex;gap:6px;padding:6px 8px;padding-top:calc(6px + env(safe-area-inset-top));overflow-x:auto;scrollbar-width:none;white-space:nowrap;align-items:center}
+#top::-webkit-scrollbar{display:none}
+.chip{height:34px;min-width:0;font-size:14px;padding:0 12px;border-radius:17px;flex:0 0 auto;background:var(--card);border:1px solid var(--line)}
+.chip.on{background:var(--acc);color:#04121f;border-color:var(--acc);font-weight:600}
+.chip.tmp{border-style:dashed}
+/* map */
+#mapbox{position:relative;height:max(260px,calc(100vh - 46px - 64px - 190px));height:max(260px,calc(100dvh - 46px - 64px - 190px))}
+#map{position:absolute;inset:0;background:#dfe6ee}
+#bar{height:64px;padding:0 10px;display:flex;align-items:center;gap:10px;background:var(--bg)}
 #time{min-width:92px;font-variant-numeric:tabular-nums}
 #time b{display:block;font-size:17px}#time small{color:var(--mut)}
 #time.f b{color:var(--fut)}
@@ -23,68 +34,257 @@ button{background:#1b2a44;color:var(--fg);border:0;border-radius:10px;height:44p
 #legend{position:absolute;right:6px;top:6px;z-index:500;display:flex;flex-direction:column;font-size:10px;color:#222;background:#fffc;border-radius:6px;padding:3px 4px}
 #legend i{display:inline-block;width:10px;height:10px;margin-right:3px;vertical-align:-1px}
 #msg{position:absolute;left:8px;top:8px;z-index:500;background:#000a;color:#fff;padding:4px 8px;border-radius:6px;font-size:12px;display:none}
-#loc{position:absolute;right:10px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:500}
-#wbtn{position:absolute;left:10px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:500;font-size:13px;padding:0 10px}
-#wpanel{display:none;position:absolute;inset:0;z-index:1000;background:var(--bg);overflow:auto;padding:16px;padding-bottom:40px}
+#wbtn{position:absolute;left:10px;bottom:10px;z-index:500;font-size:13px;padding:0 10px;height:36px}
+.me{width:14px;height:14px;border-radius:50%;background:#1976d2;border:3px solid #fff;box-shadow:0 0 4px #0008;box-sizing:border-box}
+/* forecast */
+#fc{padding:0 0 calc(24px + env(safe-area-inset-bottom))}
+#fch{display:flex;justify-content:space-between;align-items:baseline;padding:2px 12px 4px;color:var(--mut);font-size:12px}
+#fch b{color:var(--fg);font-size:14px}
+#hrs{display:flex;overflow-x:auto;scrollbar-width:none;background:var(--card);border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums;overscroll-behavior-x:contain}
+#hrs::-webkit-scrollbar{display:none}
+.hc,.hl{flex:0 0 44px;display:grid;grid-template-rows:16px 26px 20px 18px 18px 16px 18px;align-items:center;justify-items:center;padding:4px 0;font-size:12px}
+.hl{flex-basis:34px;position:sticky;left:0;z-index:1;background:var(--card);color:var(--mut);font-size:10px;border-right:1px solid var(--line)}
+.hc.d0{border-left:1px solid #3b4f75}
+.hc .t{color:var(--mut)}
+.hc .d{color:var(--acc);font-weight:600}
+.hc .i{font-size:19px}
+.hc .tp{font-size:14px}
+.hc .p{color:var(--rain)}
+.hc .mm{position:relative;width:30px;height:16px;display:flex;align-items:flex-end;justify-content:center}
+.hc .mm i{position:absolute;left:3px;right:3px;bottom:0;background:var(--rain);opacity:.45;border-radius:2px 2px 0 0}
+.hc .mm span{position:relative;font-size:11px}
+.hc .w i{display:inline-block;font-style:normal}
+.wet{color:var(--rain)}
+#days{margin:10px 8px 0;background:var(--card);border-radius:12px;border:1px solid var(--line)}
+.dr{display:grid;grid-template-columns:62px 28px 1fr 44px 44px 46px;align-items:center;gap:4px;padding:7px 10px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+.dr:first-child{border-top:0}
+.dr .n small{color:var(--mut);margin-left:3px}
+.dr .i{font-size:19px;text-align:center}
+.dr .tr{display:flex;align-items:center;gap:6px}
+.dr .tr .bar{flex:1;height:5px;border-radius:3px;background:#22324f;position:relative}
+.dr .tr .bar i{position:absolute;top:0;bottom:0;border-radius:3px;background:linear-gradient(90deg,#4fc3f7,#ffb74d)}
+.dr .lo{color:var(--mut)}
+.dr .p,.dr .mm{text-align:right;color:var(--rain)}
+.dr .w{text-align:right;color:var(--mut);font-size:12px}
+.sun{color:#e57373}.sat{color:#64b5f6}
+#src{color:var(--mut);font-size:11px;padding:8px 12px}
+#src a{color:var(--mut)}
+/* sheets */
+.sheet{display:none;position:fixed;inset:0;z-index:1000;background:var(--bg);overflow:auto;padding:12px 14px 40px;padding-top:calc(12px + env(safe-area-inset-top))}
+.sheet.open{display:block}
 #wpanel code,#wpanel textarea{font:11px/1.35 ui-monospace,monospace;color:#cfe;background:#101a2c;border-radius:6px}
 #wpanel textarea{width:100%;box-sizing:border-box;border:0;padding:8px;height:64px}
 #wpanel h3{margin:18px 0 6px}
-.me{width:14px;height:14px;border-radius:50%;background:#1976d2;border:3px solid #fff;box-shadow:0 0 4px #0008;box-sizing:border-box}
+#qrow{display:flex;gap:8px}
+#q{flex:1;min-width:0;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--fg);padding:0 12px;font-size:16px}
+.sec{color:var(--mut);font-size:12px;margin:16px 2px 6px}
+.row{display:flex;align-items:center;gap:8px;padding:8px 4px;border-bottom:1px solid var(--line)}
+.row .nm{flex:1;min-width:0}
+.row .nm small{display:block;color:var(--mut);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row button{height:36px;min-width:36px;font-size:14px;padding:0 10px}
+.row input{flex:1;min-width:0;height:36px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);padding:0 10px}
+.go{cursor:pointer}
+#hint{color:var(--mut);font-size:12px;padding:8px 4px}
 </style>
 </head>
 <body>
-<div id="map"></div>
-<div id="msg"></div>
-<div id="legend"></div>
-<button id="loc" aria-label="現在地">◎</button>
-<button id="wbtn">Widget</button>
+<div id="top"></div>
+<div id="mapbox">
+  <div id="map"></div>
+  <div id="msg"></div>
+  <div id="legend"></div>
+  <button id="wbtn">Widget</button>
+</div>
 <div id="bar">
   <button id="play" aria-label="再生">▶</button>
   <div id="time"><b>--:--</b><small>loading</small></div>
   <input id="slider" type="range" min="0" max="0" value="0">
 </div>
-<div id="wpanel"></div>
+<div id="fc">
+  <div id="fch"><b id="fcp"></b><span id="fcu"></span></div>
+  <div id="hrs"></div>
+  <div id="days"></div>
+  <div id="src">Forecast: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (JMA MSM/GSM). Rain chance: Open-Meteo best match.</div>
+</div>
+<div id="sheet" class="sheet">
+  <div id="qrow"><input id="q" type="search" placeholder="Search place (渋谷, Kyoto, 札幌駅…)" enterkeyhint="search" autocomplete="off"><button id="qx" aria-label="Close">✕</button></div>
+  <div id="save"></div>
+  <div id="res"></div>
+  <div class="sec">Saved places</div>
+  <div id="saved"></div>
+</div>
+<div id="wpanel" class="sheet"></div>
 <script src="leaflet.js"></script>
 <script>
 (() => {
 const JMA = 'https://www.jma.go.jp/bosai/jmatile/data/nowc/';
+const OM = 'https://api.open-meteo.com/v1/forecast';
 const PAST = 6;            // frames of history (6 x 5 min = 30 min)
 const STEP_MS = 450;       // animation speed
 const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const msg = t => { $('msg').textContent = t; $('msg').style.display = t ? 'block' : 'none'; };
-let saved = null;
-try { saved = JSON.parse(localStorage.getItem('pos')); } catch (e) {}
-const start = saved || [35.681, 139.767]; // Tokyo station until we know better
+const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
+const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+
+// ---------- places ----------
+// places: saved [{name, lat, lon}]. here: the selected place {name, lat, lon, gps?}.
+let places = load('places', []);
+let here = load('here', null);
+const firstRun = !here && !load('pos', null);
+if (!here) { const p = load('pos', null); here = p ? { name: 'Current location', lat: p[0], lon: p[1], gps: true } : { name: 'Tokyo', lat: 35.681, lon: 139.767 }; }
+const same = (a, b) => Math.abs(a.lat - b.lat) < 1e-4 && Math.abs(a.lon - b.lon) < 1e-4;
+const savedIdx = () => here.gps ? -1 : places.findIndex(p => same(p, here));
 
 // JMA nowcast tiles exist only at even zoom levels, so snap zoom to even numbers.
 const map = L.map('map', { zoomControl: false, zoomSnap: 2, zoomDelta: 2, minZoom: 4, maxZoom: 12, attributionControl: true })
-  .setView(start, 8);
+  .setView([here.lat, here.lon], 8);
 map.attributionControl.setPrefix(false);
 L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', {
   maxZoom: 12, maxNativeZoom: 12, attribution: '地理院タイル', className: 'base'
 }).addTo(map);
+const me = L.marker([here.lat, here.lon], { icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [14, 14] }), interactive: false }).addTo(map);
 
-const me = L.marker(start, { icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [14, 14] }), interactive: false });
-if (saved) me.addTo(map);
-
-function locate(recenter) {
-  if (!navigator.geolocation) return;
-  navigator.geolocation.getCurrentPosition(p => {
-    const ll = [p.coords.latitude, p.coords.longitude];
-    try { localStorage.setItem('pos', JSON.stringify(ll)); } catch (e) {}
-    me.setLatLng(ll).addTo(map);
-    if (recenter || !saved) map.setView(ll, map.getZoom());
-    saved = ll;
-  }, () => {}, { enableHighAccuracy: false, maximumAge: 600000, timeout: 8000 });
+function select(p, opts = {}) {
+  const moved = !same(p, here), far = Math.abs(p.lat - here.lat) + Math.abs(p.lon - here.lon) > 0.01;
+  here = { name: p.name, lat: +p.lat, lon: +p.lon, ...(p.gps ? { gps: true } : {}) };
+  store('here', here);
+  me.setLatLng([here.lat, here.lon]);
+  if (far || opts.recenter) map.setView([here.lat, here.lon], map.getZoom());
+  renderChips();
+  if (moved || opts.force) forecast(true);
 }
-locate(false);
-$('loc').onclick = () => locate(true);
+
+let locating = false;
+function locate(recenter) {
+  if (!navigator.geolocation) { msg('Location not supported'); return; }
+  locating = true; renderChips();
+  navigator.geolocation.getCurrentPosition(async pos => {
+    locating = false;
+    const lat = pos.coords.latitude, lon = pos.coords.longitude;
+    store('pos', [lat, lon]);
+    // Keep the old label while the town name loads, then fill it in.
+    const keep = here.gps && Math.abs(here.lat - lat) < 0.01 && Math.abs(here.lon - lon) < 0.01;
+    select({ name: keep ? here.name : 'Current location', lat, lon, gps: true }, { recenter });
+    const name = await townName(lat, lon);
+    if (name && here.gps && same(here, { lat, lon })) { here.name = name; store('here', here); renderChips(); renderHead(); }
+  }, () => { locating = false; renderChips(); if (recenter) msg('Location unavailable'); setTimeout(() => msg(''), 3000); },
+  { enableHighAccuracy: false, maximumAge: 300000, timeout: 10000 });
+}
+
+async function townName(lat, lon) {
+  try {
+    const j = await getJson(`https://mreversegeocoder.gsi.go.jp/reverse-geocoder/LonLatToAddress?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`);
+    return (j.results && j.results.lv01Nm && j.results.lv01Nm !== '－') ? j.results.lv01Nm : null;
+  } catch (e) { return null; }
+}
+
+function renderChips() {
+  const si = savedIdx();
+  let h = `<button class="chip${here.gps ? ' on' : ''}" data-a="gps">📍${locating ? '…' : (here.gps ? ' ' + esc(here.name) : '')}</button>`;
+  places.forEach((p, i) => { h += `<button class="chip${i === si ? ' on' : ''}" data-i="${i}">${esc(p.name)}</button>`; });
+  if (!here.gps && si < 0) h += `<button class="chip on tmp" data-a="tmp">${esc(here.name)} ☆</button>`;
+  h += `<button class="chip" data-a="find" aria-label="Search places">🔍</button>`;
+  $('top').innerHTML = h;
+}
+$('top').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.i != null) select(places[+b.dataset.i], { recenter: true });
+  else if (b.dataset.a === 'gps') locate(true);
+  else openSheet();
+};
+
+// ---------- search / manage sheet ----------
+function openSheet() {
+  $('sheet').classList.add('open');
+  $('q').value = ''; $('res').innerHTML = ''; $('save').style.display = '';
+  renderSave(); renderSaved();
+  setTimeout(() => $('q').focus(), 50);
+}
+const closeSheet = () => { $('sheet').classList.remove('open'); $('q').blur(); };
+$('qx').onclick = closeSheet;
+
+function renderSave() {
+  if (savedIdx() >= 0) { $('save').innerHTML = ''; return; }
+  const def = here.gps ? (places.length ? '' : 'Home') : here.name;
+  $('save').innerHTML = `<div class="sec">Save the current place (${here.lat.toFixed(3)}, ${here.lon.toFixed(3)})</div>
+<div class="row"><input id="sname" value="${esc(def)}" placeholder="Name, e.g. Home or Work" maxlength="24"><button id="sbtn">Save</button></div>`;
+  $('sbtn').onclick = () => {
+    const name = $('sname').value.trim() || here.name;
+    places.push({ name, lat: here.lat, lon: here.lon }); store('places', places);
+    select({ name, lat: here.lat, lon: here.lon }, { force: false }); // becomes a saved, fixed place
+    renderSave(); renderSaved();
+  };
+}
+
+function renderSaved() {
+  $('saved').innerHTML = places.length ? places.map((p, i) => `<div class="row" data-i="${i}">
+<input value="${esc(p.name)}" maxlength="24" aria-label="Name">
+<button data-a="up" aria-label="Move left"${i ? '' : ' disabled'}>↑</button><button data-a="del" aria-label="Delete">✕</button></div>`).join('')
+    : '<div id="hint">Nothing saved yet. Search for a place or tap 📍, then save it here with a name like Home or Work.</div>';
+}
+$('saved').onchange = e => {
+  const r = e.target.closest('.row'); if (!r || e.target.tagName !== 'INPUT') return;
+  const p = places[+r.dataset.i], name = e.target.value.trim(); if (!name) return;
+  const wasHere = !here.gps && same(p, here);
+  p.name = name; store('places', places);
+  if (wasHere) { here.name = name; store('here', here); renderHead(); }
+  renderChips();
+};
+$('saved').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const i = +b.closest('.row').dataset.i;
+  if (b.dataset.a === 'del') places.splice(i, 1);
+  else if (b.dataset.a === 'up' && i > 0) places.splice(i - 1, 0, places.splice(i, 1)[0]);
+  store('places', places); renderSaved(); renderSave(); renderChips();
+};
+
+let results = [], qTimer = null, qSeq = 0;
+const hasJa = s => /[぀-ヿ㐀-鿿]/.test(s);
+$('q').oninput = () => { clearTimeout(qTimer); qTimer = setTimeout(search, 300); };
+$('q').onkeydown = e => { if (e.key === 'Enter') { clearTimeout(qTimer); search(); } };
+
+async function search() {
+  const q = $('q').value.trim(), seq = ++qSeq;
+  $('save').style.display = q ? 'none' : '';
+  if (!q) { $('res').innerHTML = ''; return; }
+  $('res').innerHTML = '<div id="hint">Searching…</div>';
+  // Open-Meteo knows cities, towns and landmarks in many languages; GSI knows every Japanese address.
+  const om = q.length < 2 ? Promise.resolve([]) :
+    getJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=8&language=ja&format=json`)
+      .then(j => (j.results || []).map(r => ({ name: r.name, lat: r.latitude, lon: r.longitude,
+        sub: [r.admin1, r.admin2, r.country_code !== 'JP' ? r.country : ''].filter(Boolean).join(' · '), jp: r.country_code === 'JP' })))
+      .catch(() => []);
+  const gsi = !hasJa(q) ? Promise.resolve([]) :
+    getJson(`https://msearch.gsi.go.jp/address-search/AddressSearch?q=${encodeURIComponent(q)}`)
+      .then(j => (j || []).slice(0, 8).map(f => ({ name: f.properties.title, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], sub: '住所', jp: true })))
+      .catch(() => []);
+  const [a, b] = await Promise.all([om, gsi]);
+  if (seq !== qSeq) return;
+  const out = [];
+  // Japanese places first, then GSI addresses, then the rest of the world.
+  for (const r of [...a.filter(r => r.jp), ...b, ...a.filter(r => !r.jp)])
+    if (!out.some(o => Math.abs(o.lat - r.lat) < 0.01 && Math.abs(o.lon - r.lon) < 0.01)) out.push(r);
+  results = out.slice(0, 12);
+  $('res').innerHTML = results.length ? results.map((r, i) =>
+    `<div class="row go" data-i="${i}"><div class="nm">${esc(r.name)}<small>${esc(r.sub || '')}</small></div><button data-a="save">☆ Save</button></div>`).join('')
+    : '<div id="hint">No matches. Try another spelling, or a station or ward name.</div>';
+}
+$('res').onclick = e => {
+  const r = e.target.closest('.row'); if (!r || !r.dataset.i) return;
+  const p = results[+r.dataset.i];
+  if (e.target.closest('button')) {
+    if (!places.some(x => same(x, p))) { places.push({ name: p.name, lat: p.lat, lon: p.lon }); store('places', places); }
+  }
+  select({ name: p.name, lat: p.lat, lon: p.lon }, { recenter: true });
+  closeSheet();
+};
 
 // Legend (JMA rainfall intensity colours, mm/h)
 $('legend').innerHTML = [['80','#b40068'],['50','#ff2800'],['30','#ff9900'],['20','#faf500'],['10','#0041ff'],['5','#218cff'],['1','#a0d2ff']]
   .map(([v, c]) => `<span><i style="background:${c}"></i>${v}</span>`).join('');
 
-// ---------- frames ----------
+// ---------- radar frames ----------
 let frames = [], layers = [], cur = -1, timer = null, nowIdx = 0, source = 'jma';
 
 const ts = s => Date.UTC(+s.slice(0,4), +s.slice(4,6)-1, +s.slice(6,8), +s.slice(8,10), +s.slice(10,12));
@@ -151,9 +351,8 @@ $('play').onclick = () => play(!timer);
 $('slider').oninput = e => { play(false); preloadAll(); show(+e.target.value); };
 
 async function refresh() {
-  msg('');
   let fr;
-  try { fr = await loadJma(); source = 'jma'; }
+  try { fr = await loadJma(); source = 'jma'; msg(''); }
   catch (e) {
     try { fr = await loadRainViewer(); source = 'rv'; msg('JMA unavailable, using RainViewer'); }
     catch (e2) { msg('Radar data unavailable. Check connection.'); return; }
@@ -169,9 +368,111 @@ async function refresh() {
   // Warm the other frames once the latest one is on screen, so Play is smooth.
   layers[nowIdx].once('load', () => setTimeout(preloadAll, 300));
 }
+
+// ---------- forecast ----------
+// Temperature, rain amount, wind and weather from JMA's models (MSM for ~4 days, GSM after) via Open-Meteo.
+// JMA's models have no rain probability, so that comes from Open-Meteo's default blend in a second, parallel request.
+const WX = c => c == null ? ['', ''] : c <= 1 ? ['☀️', '🌙'] : c === 2 ? ['⛅', '☁️'] : c === 3 ? ['☁️', '☁️'] : c <= 48 ? ['🌫️', '🌫️']
+  : c <= 55 ? ['🌦️', '🌧️'] : c <= 67 ? ['🌧️', '🌧️'] : c <= 77 ? ['🌨️', '🌨️'] : c <= 82 ? ['🌦️', '🌧️'] : c <= 86 ? ['🌨️', '🌨️'] : ['⛈️', '⛈️'];
+const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const fmtMm = v => v == null ? '' : v < 0.05 ? '' : v < 10 ? v.toFixed(1) : Math.round(v);
+const arrow = d => d == null ? '' : `<i style="transform:rotate(${Math.round(d)}deg)">↓</i>`;
+const rnd = v => v == null ? '–' : Math.round(v);
+let fcAt = 0, fcSeq = 0;
+
+function fcKey(p) { return p.lat.toFixed(2) + ',' + p.lon.toFixed(2); } // ~1 km; the models' grids are coarser
+
+async function fetchForecast(p) {
+  const q = `latitude=${p.lat.toFixed(2)}&longitude=${p.lon.toFixed(2)}&timezone=auto&timeformat=unixtime&forecast_days=8`;
+  const [m, pr] = await Promise.all([
+    getJson(`${OM}?${q}&models=jma_seamless&wind_speed_unit=ms` +
+      '&hourly=temperature_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m,is_day' +
+      '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max,wind_direction_10m_dominant'),
+    getJson(`${OM}?${q}&hourly=precipitation_probability&daily=precipitation_probability_max`).catch(() => null)
+  ]);
+  const hp = {}, dp = {};
+  if (pr) {
+    (pr.hourly.time || []).forEach((t, i) => hp[t] = pr.hourly.precipitation_probability[i]);
+    (pr.daily.time || []).forEach((t, i) => dp[t] = pr.daily.precipitation_probability_max[i]);
+  }
+  const H = m.hourly, D = m.daily;
+  return {
+    off: m.utc_offset_seconds || 0,
+    h: H.time.map((t, i) => ({ t, tp: H.temperature_2m[i], mm: H.precipitation[i], c: H.weather_code[i],
+      ws: H.wind_speed_10m[i], wd: H.wind_direction_10m[i], day: H.is_day[i], p: hp[t] })),
+    d: D.time.map((t, i) => ({ t, c: D.weather_code[i], hi: D.temperature_2m_max[i], lo: D.temperature_2m_min[i],
+      mm: D.precipitation_sum[i], ws: D.wind_speed_10m_max[i], wd: D.wind_direction_10m_dominant[i], p: dp[t] }))
+  };
+}
+
+function renderHead() {
+  $('fcp').textContent = (here.gps ? '📍 ' : '') + here.name;
+  $('fcu').textContent = fcAt ? 'Updated ' + hhmm(fcAt) : '';
+}
+
+function renderForecast(f) {
+  const now = Date.now() / 1000;
+  const loc = t => new Date((t + f.off) * 1000); // read with getUTC* to get the place's local time
+  let s = f.h.findIndex(h => h.t + 3600 > now);
+  if (s < 0) s = 0;
+  const hs = f.h.slice(s, s + 48);
+  const maxMm = Math.max(4, ...hs.map(h => h.mm || 0));
+  let html = '<div class="hl"><span></span><span></span><span>°C</span><span>%</span><span>mm</span><span>m/s</span><span></span></div>';
+  hs.forEach((h, i) => {
+    const d = loc(h.t), hr = d.getUTCHours();
+    const top = i === 0 ? '<span class="d">Now</span>' : hr === 0 ? `<span class="d">${d.getUTCMonth() + 1}/${d.getUTCDate()}</span>` : `<span class="t">${hr}時</span>`;
+    const mm = fmtMm(h.mm);
+    html += `<div class="hc${hr === 0 && i ? ' d0' : ''}">${top}<span class="i">${WX(h.c)[h.day === 0 ? 1 : 0]}</span>
+<span class="tp">${rnd(h.tp)}°</span><span class="p">${h.p == null ? '–' : h.p + '%'}</span>
+<span class="mm">${mm ? `<i style="height:${Math.min(100, h.mm / maxMm * 100).toFixed(0)}%"></i>` : ''}<span class="${mm ? 'wet' : ''}">${mm || '·'}</span></span>
+<span class="w">${arrow(h.wd)}</span><span class="t">${rnd(h.ws)}</span></div>`;
+  });
+  $('hrs').innerHTML = html;
+  // 7-day list from today (in the place's time zone)
+  const today = loc(now).toISOString().slice(0, 10);
+  let ds = f.d.filter(d => loc(d.t).toISOString().slice(0, 10) >= today).slice(0, 7);
+  const lo = Math.min(...ds.map(d => d.lo ?? 99)), hi = Math.max(...ds.map(d => d.hi ?? -99)), span = Math.max(1, hi - lo);
+  $('days').innerHTML = ds.map((d, i) => {
+    const dt = loc(d.t), w = dt.getUTCDay();
+    const name = i === 0 ? 'Today' : i === 1 ? 'Tmrw' : `<span class="${w === 0 ? 'sun' : w === 6 ? 'sat' : ''}">${DOW[w]}</span>`;
+    const a = d.lo == null ? 0 : (d.lo - lo) / span * 100, b = d.hi == null ? 0 : (d.hi - lo) / span * 100;
+    const mm = fmtMm(d.mm);
+    return `<div class="dr"><span class="n">${name}<small>${dt.getUTCDate()}</small></span><span class="i">${WX(d.c)[0]}</span>
+<span class="tr"><span class="lo">${rnd(d.lo)}°</span><span class="bar"><i style="left:${a.toFixed(0)}%;right:${(100 - b).toFixed(0)}%"></i></span><span>${rnd(d.hi)}°</span></span>
+<span class="p">${d.p == null ? '–' : d.p + '%'}</span><span class="mm">${mm ? mm + 'mm' : ''}</span><span class="w">${arrow(d.wd)} ${rnd(d.ws)}</span></div>`;
+  }).join('');
+}
+
+async function forecast(placeChanged) {
+  const p = here, key = fcKey(p), seq = ++fcSeq;
+  const c = load('fc', null);
+  if (placeChanged || !fcAt) {
+    if (c && c.key === key && Date.now() - c.at < 6 * 3600e3) { fcAt = c.at; renderHead(); renderForecast(c.f); }
+    else { fcAt = 0; renderHead(); $('hrs').innerHTML = '<div id="hint" style="padding:12px">Loading forecast…</div>'; $('days').innerHTML = ''; }
+  }
+  if (c && c.key === key && Date.now() - c.at < 10 * 60e3) { renderHead(); return; } // fresh enough
+  try {
+    const f = await fetchForecast(p);
+    if (seq !== fcSeq) return;
+    fcAt = Date.now(); store('fc', { key, at: fcAt, f });
+    renderHead(); renderForecast(f);
+  } catch (e) {
+    if (seq !== fcSeq) return;
+    if (!fcAt) $('hrs').innerHTML = '<div id="hint" style="padding:12px">Forecast unavailable. Check connection.</div>';
+  }
+}
+
+// ---------- start ----------
+renderChips(); renderHead();
 refresh();
+forecast(true);
+if (here.gps || firstRun) locate(false);
 setInterval(() => { if (!document.hidden) refresh(); }, 120000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); locate(false); } });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  refresh();
+  if (here.gps) locate(false); else forecast(false);
+});
 
 // ---------- widget helper ----------
 function tileXY(lat, lon, z) {
@@ -179,7 +480,7 @@ function tileXY(lat, lon, z) {
   return [(lon + 180) / 360 * n, (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n];
 }
 $('wbtn').onclick = () => {
-  const [lat, lon] = saved || start, z = 8;
+  const lat = here.lat, lon = here.lon, z = 8;
   const [fx, fy] = tileXY(lat, lon, z);
   // 2x2 block of tiles chosen so that your location is near the middle
   const x0 = Math.round(fx) - 1, y0 = Math.round(fy) - 1;
@@ -190,10 +491,9 @@ $('wbtn').onclick = () => {
     rows += `<h3>${name}</h3>Base map image URL:<textarea readonly>https://cyberjapandata.gsi.go.jp/xyz/pale/${z}/${x}/${y}.png</textarea>
 Radar image URL (formula):<textarea readonly>${JMA}$gv(t)$/none/$gv(t)$/surf/hrpns/${z}/${x}/${y}.png</textarea>`;
   }
-  const px = ((fx - x0) * 50).toFixed(0), py = ((fy - y0) * 50).toFixed(0);
   $('wpanel').innerHTML = `<button id="wclose">✕ Close</button>
 <h2>KWGT widget values</h2>
-<p>For your saved location ${lat.toFixed(3)}, ${lon.toFixed(3)} (zoom ${z}). Re-open this after moving house.</p>
+<p>For ${esc(here.name)}, ${lat.toFixed(3)}, ${lon.toFixed(3)} (zoom ${z}). Pick another place first to get its values.</p>
 <h3>Global variable "t" (Text)</h3><textarea readonly>${tv}</textarea>
 <h2>Simple widget (1 tile)</h2>
 <p>Your position is ${((fx%1)*100).toFixed(0)}% across, ${((fy%1)*100).toFixed(0)}% down this tile (about 150 km wide).</p>
@@ -202,8 +502,8 @@ Radar image URL (formula):<textarea readonly>${JMA}$gv(t)$/none/$gv(t)$/surf/hrp
 <h2>Bigger widget (2×2 tiles, you near the middle)</h2>
 ${rows}
 <h3>Tap action (Open link)</h3><textarea readonly>${location.href.split('#')[0]}</textarea>`;
-  $('wpanel').style.display = 'block';
-  $('wclose').onclick = () => $('wpanel').style.display = 'none';
+  $('wpanel').classList.add('open');
+  $('wclose').onclick = () => $('wpanel').classList.remove('open');
 };
 
 if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js'));

@@ -10,6 +10,16 @@ Files: `index.html`, `sw.js`, `manifest.webmanifest`, `leaflet.js`/`leaflet.css`
 - Zoom snaps to even levels (4 to 12), because JMA currently serves nowcast tiles only at even zooms.
 - Refreshes itself every 2 minutes while open and whenever you return to it.
 
+### Places
+- The row of chips at the top switches the radar and forecast between places. 📍 uses your current location (labelled with the town name from GSI).
+- 🔍 opens search. It queries Open-Meteo geocoding (cities, towns, landmarks, in Japanese or romaji) and, for Japanese text, GSI's address search (any 住所). Tap a result to go there, or ☆ Save to keep it as a chip.
+- In the same screen you can save the current place under a name (Home, Work…), rename, reorder (↑) or delete saved places. Everything is stored on the phone only.
+
+### Forecast (below the radar)
+- Swipe the 48-hour strip: weather, temperature, rain chance, rain amount (mm, with a bar), wind direction and speed (m/s). Then a 7-day list with low/high, rain chance, total rain and max wind.
+- Data: Open-Meteo with `models=jma_seamless` (JMA MSM for the first days, GSM after), no API key. JMA's models have no rain probability, so that one number comes from Open-Meteo's default blend in a second, parallel request.
+- The last forecast is cached per place and shown instantly on launch; it is refetched when older than 10 minutes.
+
 ### Install on Android
 1. Open the hosted URL in Chrome.
 2. Menu ⋮ → **Add to Home screen** → **Install**.
