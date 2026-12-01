@@ -252,7 +252,7 @@ $('saved').onclick = e => {
 
 let results = [], qTimer = null, qSeq = 0, qAbort = null;
 const hasJa = s => /[぀-ヿ㐀-鿿]/.test(s);
-$('q').oninput = e => { if (e.isComposing && /[^\x00-\x7F]/.test($('q').value)) return; clearTimeout(qTimer); qTimer = setTimeout(search, 300); }; // wait for IME conversion (しぶ → 渋谷)
+$('q').oninput = e => { clearTimeout(qTimer); if (e.isComposing && /[^\x00-\x7F]/.test($('q').value)) return; qTimer = setTimeout(search, 300); }; // wait for IME conversion (しぶ → 渋谷)
 $('q').addEventListener('compositionend', () => { clearTimeout(qTimer); qTimer = setTimeout(search, 300); });
 $('q').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { clearTimeout(qTimer); search(); } };
 

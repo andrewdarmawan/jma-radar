@@ -23,7 +23,7 @@ final class Forecast {
     private static final long MAX_AGE_MS = 30 * 60 * 1000;
     private static final long STALE_MS = 6 * 3600 * 1000;
     /** After a failed fetch for the same place, wait this long before trying again. */
-    private static final long RETRY_MS = 30 * 60 * 1000;
+    private static final long RETRY_MS = 30 * 60 * 1000, RETRY_EMPTY_MS = 4 * 60 * 1000;
     private static final AtomicBoolean inflight = new AtomicBoolean();
 
     /** One hour: t is the END of the hour in Unix seconds (Open-Meteo's precipitation is for the hour before t). */
@@ -59,7 +59,9 @@ final class Forecast {
         SharedPreferences p = Radar.prefs(c);
         long now = System.currentTimeMillis();
         if (samePlace(p, "fc", lat, lon) && now - p.getLong("fcAt", 0) < MAX_AGE_MS) return null;
-        if (samePlace(p, "fcTry", lat, lon) && now - p.getLong("fcTry", 0) < RETRY_MS) return null;
+        // With nothing to show yet (e.g. right after airplane mode), retry on the next 5-minute refresh.
+        long retry = next(c, lat, lon, 3).size() < 3 ? RETRY_EMPTY_MS : RETRY_MS;
+        if (samePlace(p, "fcTry", lat, lon) && now - p.getLong("fcTry", 0) < retry) return null;
         if (!inflight.compareAndSet(false, true)) return null;
         p.edit().putLong("fcTry", now).putFloat("fcTryLat", (float) lat).putFloat("fcTryLon", (float) lon).apply();
         Thread t = new Thread(() -> {
