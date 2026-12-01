@@ -26,7 +26,7 @@ final class Forecast {
     private static final long RETRY_MS = 30 * 60 * 1000, RETRY_EMPTY_MS = 4 * 60 * 1000;
     private static final AtomicBoolean inflight = new AtomicBoolean();
 
-    /** One hour: t is the END of the hour in Unix seconds (Open-Meteo's precipitation is for the hour before t). */
+    /** One hour: t is the START of the hour in Unix seconds; temp/day are at t, rain/chance/code cover t..t+1h. */
     static final class Hour {
         final long t;
         final int offset; // place's UTC offset, seconds
@@ -36,14 +36,13 @@ final class Forecast {
         Hour(long t, int offset, double temp, double mm, int code, int prob, boolean day) {
             this.t = t; this.offset = offset; this.temp = temp; this.mm = mm; this.code = code; this.prob = prob; this.day = day;
         }
-        /** Local hour this slot STARTS at: Open-Meteo stamps 19:00–20:00 as 20:00, and we label it 19時. */
-        int localHour() { return (int) (((t - 3600 + offset) % 86400 + 86400) % 86400 / 3600); }
+        int localHour() { return (int) (((t + offset) % 86400 + 86400) % 86400 / 3600); }
         /** "19時", or the date ("12/2") for the column starting at midnight, as in the PWA. */
         String label() {
             int h = localHour();
             if (h != 0) return h + "時";
             java.util.Calendar cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"));
-            cal.setTimeInMillis((t - 3600 + offset) * 1000);
+            cal.setTimeInMillis((t + offset) * 1000);
             return (cal.get(java.util.Calendar.MONTH) + 1) + "/" + cal.get(java.util.Calendar.DAY_OF_MONTH);
         }
     }
@@ -59,7 +58,7 @@ final class Forecast {
     static Thread startIfNeeded(Context c, double lat, double lon) {
         SharedPreferences p = Radar.prefs(c);
         long now = System.currentTimeMillis();
-        if (samePlace(p, "fc", lat, lon) && now - p.getLong("fcAt", 0) < MAX_AGE_MS) return null;
+        if (samePlace(p, "fc", lat, lon) && now - p.getLong("fcHAt", 0) < MAX_AGE_MS) return null;
         // With nothing to show yet (e.g. right after airplane mode), retry on the next 5-minute refresh.
         long retry = next(c, lat, lon, 3).size() < 3 ? RETRY_EMPTY_MS : RETRY_MS;
         if (samePlace(p, "fcTry", lat, lon) && now - p.getLong("fcTry", 0) < retry) return null;
@@ -80,12 +79,12 @@ final class Forecast {
     private static void fetch(Context c, double lat, double lon) {
         SharedPreferences p = Radar.prefs(c);
         try {
-            String q = String.format(Locale.ROOT, "latitude=%.2f&longitude=%.2f&timezone=auto&timeformat=unixtime&forecast_hours=10",
+            String q = String.format(Locale.ROOT, "latitude=%.2f&longitude=%.2f&timezone=auto&timeformat=unixtime&forecast_hours=11",
                 lat, lon);
             // Both requests run at once; the rain chance one is optional.
             FutureTask<JSONObject> chance = new FutureTask<>(() -> json(OM + "?" + q + "&hourly=precipitation_probability"));
             new Thread(chance, "forecast-chance").start();
-            JSONObject m = json(OM + "?" + q + "&models=jma_seamless&hourly=temperature_2m,precipitation,weather_code,is_day");
+            JSONObject m = json(OM + "?" + q + "&models=jma_seamless&current=temperature_2m,is_day&hourly=temperature_2m,precipitation,weather_code,is_day");
             JSONObject pr = null;
             try {
                 pr = chance.get(); // bounded by the HTTP timeouts in Radar.get
@@ -97,16 +96,27 @@ final class Forecast {
             JSONArray pt = pr == null ? null : pr.getJSONObject("hourly").getJSONArray("time");
             JSONArray pp = pr == null ? null : pr.getJSONObject("hourly").getJSONArray("precipitation_probability");
             JSONArray out = new JSONArray();
-            for (int i = 0; i < time.length(); i++) {
+            // Rows start at the current hour. Temperature and is_day are instants at t; precipitation, its chance and
+            // the weather code are for the preceding hour, so the values for t..t+1h are on the next row.
+            for (int i = 0; i + 1 < time.length(); i++) {
                 long t = time.getLong(i);
                 int prob = -1;
-                if (pt != null) for (int k = 0; k < pt.length(); k++) if (pt.getLong(k) == t && !pp.isNull(k)) prob = pp.getInt(k);
+                if (pt != null) for (int k = 0; k < pt.length(); k++) if (pt.getLong(k) == t + 3600 && !pp.isNull(k)) prob = pp.getInt(k);
                 if (temp.isNull(i)) continue;
-                out.put(new JSONArray().put(t).put(temp.getDouble(i)).put(mm.optDouble(i, 0)).put(code.optInt(i, -1))
+                out.put(new JSONArray().put(t).put(temp.getDouble(i)).put(mm.optDouble(i + 1, 0)).put(code.optInt(i + 1, -1))
                     .put(prob).put(day.optInt(i, 1)));
             }
-            p.edit().putString("fc", out.toString()).putInt("fcOff", m.optInt("utc_offset_seconds", 9 * 3600))
-                .putLong("fcAt", System.currentTimeMillis()).putFloat("fcLat", (float) lat).putFloat("fcLon", (float) lon).apply();
+            // Latest 15-minute temperature for the "Now" column, used while it is for the hour in progress.
+            JSONObject cur = m.optJSONObject("current");
+            SharedPreferences.Editor ed = p.edit();
+            if (cur != null && !cur.isNull("temperature_2m")) {
+                ed.putLong("fcCurT", cur.optLong("time")).putFloat("fcCurTemp", (float) cur.getDouble("temperature_2m"))
+                    .putInt("fcCurDay", cur.optInt("is_day", -1));
+            } else {
+                ed.remove("fcCurT");
+            }
+            ed.putString("fcH", out.toString()).putInt("fcOff", m.optInt("utc_offset_seconds", 9 * 3600))
+                .putLong("fcHAt", System.currentTimeMillis()).putFloat("fcLat", (float) lat).putFloat("fcLon", (float) lon).apply();
         } catch (Exception ignored) {
         }
     }
@@ -115,15 +125,24 @@ final class Forecast {
     static List<Hour> next(Context c, double lat, double lon, int n) {
         SharedPreferences p = Radar.prefs(c);
         List<Hour> out = new ArrayList<>();
-        if (!samePlace(p, "fc", lat, lon) || System.currentTimeMillis() - p.getLong("fcAt", 0) > STALE_MS) return out;
+        if (!samePlace(p, "fc", lat, lon) || System.currentTimeMillis() - p.getLong("fcHAt", 0) > STALE_MS) return out;
         try {
-            JSONArray a = new JSONArray(p.getString("fc", "[]"));
+            JSONArray a = new JSONArray(p.getString("fcH", "[]"));
             int off = p.getInt("fcOff", 9 * 3600);
             long now = System.currentTimeMillis() / 1000;
             for (int i = 0; i < a.length() && out.size() < n; i++) {
                 JSONArray r = a.getJSONArray(i);
-                if (r.getLong(0) <= now) continue;
-                out.add(new Hour(r.getLong(0), off, r.getDouble(1), r.getDouble(2), r.getInt(3), r.getInt(4), r.getInt(5) != 0));
+                long t = r.getLong(0);
+                if (t + 3600 <= now) continue; // keep the hour in progress
+                double temp = r.getDouble(1);
+                boolean day = r.getInt(5) != 0;
+                long ct = p.getLong("fcCurT", 0);
+                if (out.isEmpty() && ct >= t && ct < t + 3600) { // "Now": current value instead of the top of the hour
+                    temp = p.getFloat("fcCurTemp", (float) temp);
+                    int cd = p.getInt("fcCurDay", -1);
+                    if (cd >= 0) day = cd != 0;
+                }
+                out.add(new Hour(t, off, temp, r.getDouble(2), r.getInt(3), r.getInt(4), day));
             }
         } catch (Exception ignored) {
         }
@@ -131,7 +150,7 @@ final class Forecast {
     }
 
     /** Fetch time of the cached forecast, for the widget's re-render key. */
-    static long stamp(Context c) { return Radar.prefs(c).getLong("fcAt", 0); }
+    static long stamp(Context c) { return Radar.prefs(c).getLong("fcHAt", 0); }
 
     /** WMO weather code to emoji, same mapping as the PWA. */
     static String icon(int c, boolean day) {
