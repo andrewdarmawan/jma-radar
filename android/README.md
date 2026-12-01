@@ -1,0 +1,52 @@
+# 雨雲 Radar widget (Android)
+
+A tiny native app whose main job is a home screen widget showing the latest
+JMA rain radar around you on a GSI base map. No Play Store, no ads, no tracking.
+
+## Install
+
+1. On your phone, open the latest release:
+   https://github.com/andrewdarmawan/jma-radar/releases/tag/android-latest
+2. Tap **jma-radar-widget.apk** to download it, then open the download.
+3. Android asks to allow installs from your browser ("Install unknown apps"). Allow it, go back, tap **Install**.
+   If Play Protect warns about an unknown developer, choose **Install anyway**.
+4. Open **雨雲 Radar**, allow location, then tap **Add widget to home screen**
+   (or long-press the home screen → Widgets → 雨雲 Radar). Resize it however you like.
+
+Updating: install a newer APK the same way; it installs over the old one and keeps the widget.
+
+## Using it
+
+- **Tap the map**: refresh now (a spinner shows in the corner).
+- **↗ button**: opens the full radar PWA (animation, forecast) at https://andrewdarmawan.github.io/jma-radar/.
+- Bottom-left label: time of the radar image. "RainViewer" appears when JMA was unreachable and the fallback was used.
+- Open the app to update your location or change the map size (130 km across by default).
+
+## How it refreshes
+
+- Every 5 minutes, using a non-wakeup alarm. It never wakes the phone (the system's own periodic
+  widget update is turned off), so while the screen is off updates pause, and the widget catches
+  up as soon as you turn the screen on. The alarm is set again after a reboot or an app update.
+- Unchanged radar frames are skipped. If some radar tiles fail to load, the label says "partial"
+  and the next refresh tries again, so gaps are never mistaken for "no rain".
+- A refresh gives up after about 25 seconds on a bad connection and shows "tap to retry". Base map tiles are cached for 30 days, so each refresh
+  downloads one small JSON file and a handful of radar tiles (tens of KB).
+- Some phones (Xiaomi, OPPO, etc.) kill background apps aggressively. If the widget stops
+  updating, set the app's battery usage to "Unrestricted".
+
+## Location
+
+The location is saved when you open the app (coarse location only), and the widget redraws right
+away if you have moved. Android doesn't give location to apps in the background, so after travelling,
+open the app once to move the widget.
+
+## Building
+
+GitHub Actions (`.github/workflows/android.yml`) builds the APK on every push that touches
+`android/` and publishes it as the `android-latest` release. Locally: `gradle -p android assembleRelease`
+with JDK 17 and the Android SDK.
+
+Only pushes to `main` publish the release; other branches just build an unsigned check APK.
+The signing key lives in two repository secrets, `ANDROID_KEYSTORE_B64` (the base64 keystore,
+alias `sideload`) and `ANDROID_KEYSTORE_PASSWORD`. Keep the same key forever: a different key
+means uninstalling the app before the next install.

@@ -1,0 +1,50 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'io.github.andrewdarmawan.jmaradar'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'io.github.andrewdarmawan.jmaradar'
+        minSdk 26
+        targetSdk 34
+        // Minutes since 2025-12-01: always increases, so any newer build (CI or local)
+        // installs over an older one.
+        versionCode((int) ((System.currentTimeMillis() - 1764547200000L) / 60000L))
+        versionName "1.0.${System.getenv('BUILD_NUMBER') ?: 'local'}"
+    }
+
+    signingConfigs {
+        // Key comes from GitHub Actions secrets (see .github/workflows/android.yml).
+        // Without them the release APK is built unsigned (fine for a CI check, not installable).
+        if (System.getenv('SIGNING_KEYSTORE')) {
+            sideload {
+                storeFile file(System.getenv('SIGNING_KEYSTORE'))
+                storePassword System.getenv('SIGNING_PASSWORD')
+                keyAlias 'sideload'
+                keyPassword System.getenv('SIGNING_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            if (System.getenv('SIGNING_KEYSTORE')) signingConfig signingConfigs.sideload
+        }
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
