@@ -34,7 +34,15 @@ input{font:inherit}
 #legend{position:absolute;right:6px;top:6px;z-index:500;display:flex;flex-direction:column;font-size:10px;color:#222;background:#fffc;border-radius:6px;padding:3px 4px}
 #legend i{display:inline-block;width:10px;height:10px;margin-right:3px;vertical-align:-1px}
 #msg{position:absolute;left:8px;top:8px;z-index:500;background:#000a;color:#fff;padding:4px 8px;border-radius:6px;font-size:12px;display:none}
-#wbtn{position:absolute;left:10px;bottom:10px;z-index:500;font-size:13px;padding:0 10px;height:36px}
+#wbtn,#windbtn{position:absolute;left:10px;bottom:10px;z-index:500;font-size:13px;padding:0 10px;height:36px}
+#windbtn{bottom:54px;opacity:.7}
+#windbtn.on{opacity:1;background:#111;color:#fff;box-shadow:0 0 0 2px #fff}
+/* wind arrows: dark arrow with a white halo reads on the pale map, rivers and every radar colour */
+.wa{position:relative;width:44px;height:44px;pointer-events:none}
+.wa svg{position:absolute;left:50%;top:50%;overflow:visible;filter:drop-shadow(0 0 1.5px #000a)}
+.wa svg polygon{fill:#111;stroke:#fff;stroke-width:2.6px;stroke-linejoin:round;paint-order:stroke;vector-effect:non-scaling-stroke}
+.wa b{position:absolute;transform:translate(-50%,-50%);font:700 11px/13px system-ui,sans-serif;color:#111;background:#fff;border-radius:6px;padding:0 3px;box-shadow:0 0 2px #0009;font-variant-numeric:tabular-nums}
+.wa b.hi{background:#111;color:#fff}
 .me.pin{background:#e53935}
 .me{width:14px;height:14px;border-radius:50%;background:#1976d2;border:3px solid #fff;box-shadow:0 0 4px #0008;box-sizing:border-box}
 /* forecast */
@@ -97,6 +105,7 @@ input{font:inherit}
   <div id="msg"></div>
   <div id="legend"></div>
   <button id="wbtn">Widget</button>
+  <button id="windbtn" aria-label="Wind arrows">風 m/s</button>
 </div>
 <div id="bar">
   <button id="play" aria-label="再生">▶</button>
@@ -107,7 +116,7 @@ input{font:inherit}
   <div id="fch"><b id="fcp"></b><span id="fcu"></span></div>
   <div id="hrs"></div>
   <div id="days"></div>
-  <div id="src">Forecast: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (JMA MSM/GSM). Rain chance: Open-Meteo best match.</div>
+  <div id="src">Forecast: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (JMA MSM/GSM). Rain chance: Open-Meteo best match. Map wind arrows: JMA model via Open-Meteo, at the radar frame's time.</div>
 </div>
 <div id="sheet" class="sheet">
   <div id="qrow"><input id="q" type="search" placeholder="Search place (渋谷, Kyoto, 札幌駅…)" enterkeyhint="search" autocomplete="off"><button id="qx" aria-label="Close">✕</button></div>
@@ -298,6 +307,117 @@ $('res').onclick = e => {
 $('legend').innerHTML = [['80','#b40068'],['50','#ff2800'],['30','#ff9900'],['20','#faf500'],['10','#0041ff'],['5','#218cff'],['1','#a0d2ff']]
   .map(([v, c]) => `<span><i style="background:${c}"></i>${v}</span>`).join('');
 
+// ---------- wind arrows ----------
+// A grid of arrows over the map showing where the wind blows TO, sized by speed, with the speed in m/s beside each.
+// Points sit on a fixed lattice per zoom, so panning only fetches the new ones. Values are JMA model (MSM) winds from
+// Open-Meteo for the hours around now, blended in u/v to the time of the radar frame on screen.
+const wind = (() => {
+  const GAP = 88;                 // target screen spacing in px
+  const MAXPTS = 90;              // cap per view (big screens get wider spacing)
+  const TTL = 30 * 60e3;          // refetch a point after 30 minutes
+  const pane = map.createPane('wind'); pane.style.zIndex = 450; pane.style.pointerEvents = 'none';
+  const group = L.layerGroup();
+  const cache = {};               // key -> { at, t: [unix s], u: [], v: [] }
+  let on = load('wind', true), t = Date.now(), seq = 0, deb = null, marks = [], lastIcon = 0;
+  const key = (la, lo) => la.toFixed(3) + ',' + lo.toFixed(3);
+
+  function lattice() {
+    const b = map.getBounds(), z = map.getZoom(), sz = map.getSize();
+    const gap = Math.max(GAP, Math.sqrt(sz.x * sz.y / MAXPTS));
+    const dLon = gap * 360 / (256 * 2 ** z), dLat = dLon * 0.82; // ~cos(35°): Mercator squares around Japan
+    const pts = [];
+    // Integer lattice indices, so the same point gets the same key however the map was panned.
+    for (let i = Math.ceil(b.getSouth() / dLat); i * dLat < b.getNorth(); i++)
+      for (let j = Math.ceil(b.getWest() / dLon); j * dLon < b.getEast(); j++) {
+        const LA = +(i * dLat).toFixed(3), LO = +(j * dLon).toFixed(3);
+        if (LA > -85 && LA < 85) pts.push([LA, ((LO + 540) % 360) - 180]);
+      }
+    return pts;
+  }
+
+  async function fetchPts(pts) {
+    for (let i = 0; i < pts.length; i += 60) {
+      const ch = pts.slice(i, i + 60);
+      const j = await getJson(`${OM}?latitude=${ch.map(p => p[0]).join(',')}&longitude=${ch.map(p => p[1]).join(',')}` +
+        '&models=jma_seamless&wind_speed_unit=ms&timeformat=unixtime&past_hours=2&forecast_hours=3' +
+        '&hourly=wind_speed_10m,wind_direction_10m');
+      const arr = Array.isArray(j) ? j : [j], at = Date.now();
+      ch.forEach((p, k) => {
+        const H = arr[k] && arr[k].hourly; if (!H) return;
+        const u = [], v = [];
+        H.time.forEach((_, n) => { // direction is where the wind comes FROM; store the vector it blows TO
+          const s = H.wind_speed_10m[n], d = H.wind_direction_10m[n];
+          if (s == null || d == null) { u.push(null); v.push(null); return; }
+          const r = d * Math.PI / 180; u.push(-s * Math.sin(r)); v.push(-s * Math.cos(r));
+        });
+        cache[key(p[0], p[1])] = { at, t: H.time, u, v };
+      });
+    }
+  }
+
+  function sample(c, ms) {
+    const s = ms / 1000, T = c.t;
+    let i = T.findIndex(x => x > s);
+    if (i < 0) i = T.length - 1;
+    const a = Math.max(0, i - 1), f = T[i] === T[a] ? 0 : Math.min(1, Math.max(0, (s - T[a]) / (T[i] - T[a])));
+    if (c.u[a] == null || c.u[i] == null) { const k = c.u[a] == null ? i : a; return c.u[k] == null ? null : [c.u[k], c.v[k]]; }
+    return [c.u[a] + (c.u[i] - c.u[a]) * f, c.v[a] + (c.v[i] - c.v[a]) * f];
+  }
+
+  function icon(uv) {
+    const ws = Math.hypot(uv[0], uv[1]), n = Math.round(ws);
+    if (ws < 0.5) return '<div class="wa"><svg width="10" height="10" style="margin:-5px"><circle r="3.5" cx="5" cy="5" fill="#111" stroke="#fff" stroke-width="2" paint-order="stroke"/></svg><b style="left:22px;top:36px">0</b></div>';
+    const deg = Math.atan2(uv[0], uv[1]) * 180 / Math.PI;  // 0 = blowing north (up)
+    const len = Math.round(18 + Math.min(ws, 15) * 1.2);    // 18..36 px
+    // The number sits just behind the arrow's tail (upwind), so it never covers the arrow.
+    const r = deg * Math.PI / 180, back = len / 2 + 9, lx = 22 - Math.sin(r) * back, ly = 22 + Math.cos(r) * back;
+    return `<div class="wa"><svg width="${len}" height="${len}" viewBox="-10 -10 20 20" style="margin:${-len / 2}px;transform:rotate(${deg.toFixed(0)}deg)">` +
+      `<polygon points="0,-9.5 6.5,-1 2.2,-1 2.2,9.5 -2.2,9.5 -2.2,-1 -6.5,-1"/></svg><b class="${ws >= 10 ? 'hi' : ''}" style="left:${lx.toFixed(0)}px;top:${ly.toFixed(0)}px">${n}</b></div>`;
+  }
+
+  function draw() {
+    group.clearLayers(); marks = [];
+    if (!on) return;
+    lastIcon = Math.round(t / 300000);
+    for (const p of lattice()) {
+      const c = cache[key(p[0], p[1])]; if (!c) continue;
+      const uv = sample(c, t); if (!uv) continue;
+      const m = L.marker(p, { pane: 'wind', interactive: false, keyboard: false,
+        icon: L.divIcon({ className: '', html: icon(uv), iconSize: [44, 44], iconAnchor: [22, 22] }) });
+      m.c = c; marks.push(m); group.addLayer(m);
+    }
+  }
+
+  async function update() {
+    if (!on) return;
+    const my = ++seq, now = Date.now();
+    const need = lattice().filter(p => { const c = cache[key(p[0], p[1])]; return !c || now - c.at > TTL; });
+    draw(); // what we already have, at once
+    if (!need.length) return;
+    try { await fetchPts(need); } catch (e) { return; } // no wind is better than an error over the radar
+    if (my === seq) draw();
+  }
+
+  function at(ms) { // follow the radar slider; only redraw when the rounded arrows would change
+    t = ms;
+    if (!on || !marks.length) return;
+    const sig = Math.round(ms / 300000);
+    if (sig === lastIcon) return; lastIcon = sig;
+    marks.forEach(m => { const uv = sample(m.c, t); if (uv) m.setIcon(L.divIcon({ className: '', html: icon(uv), iconSize: [44, 44], iconAnchor: [22, 22] })); });
+  }
+
+  function set(v) {
+    on = v; store('wind', on);
+    $('windbtn').classList.toggle('on', on);
+    if (on) { group.addTo(map); update(); } else { group.remove(); group.clearLayers(); marks = []; }
+  }
+  $('windbtn').onclick = () => set(!on);
+  map.on('moveend', () => { clearTimeout(deb); deb = setTimeout(update, 250); });
+  map.attributionControl.addAttribution('<a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>');
+  set(on);
+  return { at, update };
+})();
+
 // ---------- radar frames ----------
 let frames = [], layers = [], cur = -1, timer = null, nowIdx = 0, source = 'jma';
 
@@ -348,6 +468,7 @@ function show(i) {
   $('slider').value = i;
   $('time').className = f.fut ? 'f' : '';
   const d = Math.round((f.t - frames[nowIdx].t) / 60000);
+  wind.at(f.t);
   $('time').innerHTML = `<b>${hhmm(f.t)}</b><small>${d === 0 ? '最新 (観測)' : (d > 0 ? '+' + d + '分 予報' : d + '分')}</small>`;
 }
 
@@ -498,10 +619,10 @@ renderChips(); renderHead();
 refresh();
 forecast(true);
 if (here.gps || firstRun) locate(false);
-setInterval(() => { if (!document.hidden) { refresh(); forecast(false); } }, 120000);
+setInterval(() => { if (!document.hidden) { refresh(); forecast(false); wind.update(); } }, 120000);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
-  refresh(); forecast(false); // no request while the cached forecast is under 10 minutes old
+  refresh(); forecast(false); wind.update(); // no request while the cached forecast is under 10 minutes old
   if (here.gps) locate(false);
 });
 
