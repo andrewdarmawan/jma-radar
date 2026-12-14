@@ -9,6 +9,7 @@ Files: `index.html`, `sw.js`, `manifest.webmanifest`, `leaflet.js`/`leaflet.css`
 - Opens on your last known location immediately, then refines with GPS.
 - Shows the latest JMA high-resolution nowcast (高解像度降水ナウキャスト) frame first, then preloads the last 30 minutes of observations plus the JMA forecast out to +60 minutes. ▶ plays the loop, the slider scrubs. Future frames show in orange as "+N分 予報".
 - Base map is GSI 地理院タイル (pale), radar is JMA's own tiles. If JMA's time list can't be fetched, it falls back to RainViewer (past frames only, lower zoom).
+- Wind arrows on the map (toggle with 風 m/s): JMA model wind from Open-Meteo on a grid, at the time of the radar frame shown. Arrow points where the wind blows to; the number is m/s (black label = 10 m/s or more).
 - Zoom snaps to even levels (4 to 12), because JMA currently serves nowcast tiles only at even zooms.
 - Refreshes itself every 2 minutes while open and whenever you return to it.
 
