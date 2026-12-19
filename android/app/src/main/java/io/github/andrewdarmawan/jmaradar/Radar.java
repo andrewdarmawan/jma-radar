@@ -289,8 +289,11 @@ final class Radar {
             return out;
         }
 
-        /** Returns null if not a single radar tile could be loaded (so we don't show a misleading empty map). */
-        Result render(int w, int h) {
+        /**
+         * Returns null if not a single radar tile could be loaded (so we don't show a misleading empty map).
+         * wdp is the map's width on screen in dp (0 if unknown), used to keep the credit clear of the ↗ button.
+         */
+        Result render(int w, int h, int wdp) {
             List<Object[]> basePlan = plan(true, w, h);
             List<Object[]> radarPlan = plan(false, w, h);
             Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565);
@@ -326,7 +329,12 @@ final class Radar {
             String credit = ("JMA".equals(frame.source) ? "気象庁" : frame.source)
                 + (japan ? " / 地理院タイル" : " / © OpenStreetMap © CARTO");
             // inset so the rounded corner (clipToOutline) doesn't clip the first character
-            float tx = Math.max(8, w / 28f), ty = txt.getTextSize() + Math.max(4, h / 60f);
+            float tx = Math.max(8, w / 28f);
+            // The ↗ button takes 44 dp (36 + margin) at the top right; shrink a long credit to fit before it.
+            float avail = w - tx - (wdp > 0 ? w * 48f / wdp : w * 0.2f);
+            float tw = txt.measureText(credit);
+            if (tw > avail && avail > 0) txt.setTextSize(txt.getTextSize() * avail / tw);
+            float ty = txt.getTextSize() + Math.max(4, h / 60f);
             txt.setStyle(Paint.Style.STROKE);
             txt.setStrokeWidth(3);
             txt.setColor(0xCCFFFFFF);
