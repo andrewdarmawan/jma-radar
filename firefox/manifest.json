@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "雨雲 Radar",
   "version": "1.0.0",
-  "description": "JMA rain radar, the next hours of forecast and a rain badge for your saved places in Japan.",
+  "description": "Rain radar, the next hours of forecast and a rain badge for your saved places in Japan (JMA) and Australia (RainViewer).",
   "homepage_url": "https://andrewdarmawan.github.io/jma-radar/",
   "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "96": "icons/icon-96.png", "128": "icons/icon-128.png" },
   "action": {
@@ -12,7 +12,7 @@
   },
   "background": { "scripts": ["shared.js", "background.js"] },
   "permissions": ["storage", "alarms", "geolocation"],
-  "host_permissions": ["https://www.jma.go.jp/*"],
+  "host_permissions": ["https://www.jma.go.jp/*", "https://*.rainviewer.com/*"],
   "browser_specific_settings": {
     "gecko": {
       "id": "jma-radar@andrewdarmawan.github.io",

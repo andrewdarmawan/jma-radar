@@ -1,8 +1,14 @@
 // Toolbar badge: is it raining at the selected place now, or will it within the hour (JMA nowcast)?
-// Runs every 5 minutes (JMA publishes a new frame every 5 minutes) and whenever the selected place changes.
-/* global jmaFrames, rainAt, rainKey */
-const LEVEL_BG = { 0: '#a0d2ff', 1: '#a0d2ff', 5: '#218cff', 10: '#0041ff', 20: '#faf500', 30: '#ff9900', 50: '#ff2800', 80: '#b40068' };
-const DARK_TEXT = new Set([0, 1, 20, 30]);
+// In Australia it reads RainViewer's latest frame (rain now only: RainViewer's free tiles have no forecast).
+// Runs every 5 minutes (JMA publishes a new frame every 5 minutes) and whenever the selected place or region changes.
+/* global REG, regionOf, jmaFrames, rvFrames, rainAt, rainKey */
+const BADGE = {
+  jma: { bg: { 0: '#a0d2ff', 1: '#a0d2ff', 5: '#218cff', 10: '#0041ff', 20: '#faf500', 30: '#ff9900', 50: '#ff2800', 80: '#b40068' },
+    dark: new Set([0, 1, 20, 30]) },
+  rv: { bg: { 0: '#88ddee', 3: '#005588', 5: '#ffee00', 10: '#ffaa00', 25: '#ff4400', 50: '#c10000', 100: '#ffaaff' },
+    dark: new Set([0, 5, 10, 100]) }
+};
+const SRC_NAME = { jma: 'JMA radar', rv: 'RainViewer radar' };
 let running = null, again = false;
 
 // One check at a time; a request that arrives mid-check (e.g. the place changed) runs once more afterwards.
@@ -13,13 +19,16 @@ function check() {
 }
 
 async function update() {
-  const { here } = await browser.storage.local.get('here');
+  const { here, region } = await browser.storage.local.get(['here', 'region']);
   if (!here) { await show(null); return; }
+  // A place inside Japan or Australia uses that country's data; elsewhere, whatever the popup's toggle says.
+  const reg = regionOf(here) || (REG[region] ? region : 'jp');
   let rain;
   try {
-    const frames = await jmaFrames(0); // the latest observation, then the forecast frames
+    // The latest observation, then any forecast frames.
+    const frames = reg === 'au' ? (await rvFrames(0)) : await jmaFrames(0);
     const now = await rainAt(frames[0], here.lat, here.lon);
-    rain = { key: rainKey(here), name: here.name, at: Date.now(), obs: frames[0].t, now, soon: null };
+    rain = { key: rainKey(here), name: here.name, at: Date.now(), src: frames[0].src, obs: frames[0].t, now, soon: null };
     if (now < 0) {
       // Look ahead through JMA's forecast frames for the first one with rain at this place.
       // Frames whose time has already passed are skipped; the lead time counts from now, not from the observation.
@@ -29,7 +38,7 @@ async function update() {
       if (i >= 0) rain.soon = { min: Math.max(1, Math.round((fut[i].t - t0) / 60000)), lv: lv[i] };
     }
   } catch (e) {
-    rain = { key: rainKey(here), name: here.name, at: Date.now(), error: true };
+    rain = { key: rainKey(here), name: here.name, at: Date.now(), src: reg === 'au' ? 'rv' : 'jma', error: true };
   }
   await browser.storage.local.set({ rain });
   await show(rain);
@@ -38,15 +47,16 @@ async function update() {
 async function show(r) {
   const a = browser.action;
   let text = '', title = '雨雲 Radar', bg = '#4fc3f7', fg = '#04121f';
+  const B = BADGE[(r && r.src) || 'jma'], approx = r && r.src === 'rv' ? 'about ' : '';
   if (r && r.error) { text = '?'; bg = '#5f6b7d'; fg = '#ffffff'; title = `雨雲 Radar: couldn't check the radar for ${r.name} (offline?)`; }
   else if (r && r.now >= 0) {
     text = r.now === 0 ? '☂' : String(r.now);
-    bg = LEVEL_BG[r.now]; fg = DARK_TEXT.has(r.now) ? '#04121f' : '#ffffff';
-    title = `Raining now at ${r.name} (${r.now === 0 ? 'under 1' : r.now + '+'} mm/h)`;
+    bg = B.bg[r.now] || '#5aa9ff'; fg = B.dark.has(r.now) ? '#04121f' : '#ffffff';
+    title = `Raining now at ${r.name} (${r.now === 0 ? 'under 1' : approx + r.now + '+'} mm/h, ${SRC_NAME[r.src]})`;
   } else if (r && r.soon) {
     text = r.soon.min + 'm'; bg = '#ffb74d';
     title = `Rain expected at ${r.name} in about ${r.soon.min} min`;
-  } else if (r) title = `No rain at ${r.name} in the next hour`;
+  } else if (r) title = r.src === 'rv' ? `No rain at ${r.name} right now (RainViewer radar has no forecast)` : `No rain at ${r.name} in the next hour`;
   await a.setBadgeText({ text });
   if (text) { await a.setBadgeBackgroundColor({ color: bg }); if (a.setBadgeTextColor) await a.setBadgeTextColor({ color: fg }); }
   await a.setTitle({ title });
@@ -57,7 +67,9 @@ browser.alarms.onAlarm.addListener(a => { if (a.name === 'rain') check(); });
 browser.runtime.onStartup.addListener(check);
 browser.runtime.onInstalled.addListener(check);
 browser.storage.onChanged.addListener((ch, area) => {
-  if (area !== 'local' || !ch.here) return;
+  if (area !== 'local') return;
+  if (ch.region && !ch.here) { check(); return; } // only matters for a place outside both countries, but cheap
+  if (!ch.here) return;
   const o = ch.here.oldValue, n = ch.here.newValue;
   if (!o || !n || rainKey(o) !== rainKey(n) || o.name !== n.name) check();
 });

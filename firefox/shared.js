@@ -1,8 +1,19 @@
 // Shared by the popup and the background script.
-/* exported JMA, OM, APP_URL, getJson, jmaFrames, tileXY, rainAt, RAIN_LEVELS, rainKey */
+/* exported JMA, OM, APP_URL, REG, regionOf, getJson, jmaFrames, rvFrames, tileXY, rainAt, RAIN_LEVELS, RV_LEVELS, rainKey */
 const JMA = 'https://www.jma.go.jp/bosai/jmatile/data/nowc/';
 const OM = 'https://api.open-meteo.com/v1/forecast';
 const APP_URL = 'https://andrewdarmawan.github.io/jma-radar/';
+
+// Japan uses JMA's radar, GSI's map and JMA's models. Australia uses RainViewer's radar (the BoM has no public radar
+// tiles any more, and its ACCESS models stopped reaching Open-Meteo in 2025), a CARTO/OSM map and Open-Meteo's best match.
+// Same boxes as the web app.
+const REG = {
+  jp: { label: '🇯🇵 JP', home: { name: 'Tokyo', lat: 35.681, lon: 139.767 },
+    box: p => p.lat > 20 && p.lat < 46.5 && p.lon > 122 && p.lon < 154 },
+  au: { label: '🇦🇺 AU', home: { name: 'Sydney', lat: -33.869, lon: 151.209 },
+    box: p => p.lat > -45 && p.lat < -9 && p.lon > 112 && p.lon < 155 }
+};
+const regionOf = p => Object.keys(REG).find(r => REG[r].box(p)) || null;
 
 async function getJson(url, signal) {
   const r = await fetch(url, { cache: 'no-store', signal });
@@ -22,8 +33,20 @@ async function jmaFrames(past) {
   const base = obs[obs.length - 1].basetime;
   const fut = n2.filter(t => t.basetime === base && t.validtime > base && (!t.elements || t.elements.includes('hrpns')))
     .sort((a, b) => a.validtime.localeCompare(b.validtime));
-  const mk = (t, f) => ({ t: ts(t.validtime), fut: f, url: `${JMA}${t.basetime}/none/${t.validtime}/surf/hrpns/{z}/{x}/{y}.png`, maxNative: 10 });
+  const mk = (t, f) => ({ t: ts(t.validtime), fut: f, url: `${JMA}${t.basetime}/none/${t.validtime}/surf/hrpns/{z}/{x}/{y}.png`,
+    maxNative: 10, src: 'jma' });
   return obs.map(t => mk(t, false)).concat(fut.map(t => mk(t, true)));
+}
+
+// RainViewer: the last `past` frames (10-minute steps, free tiles go back 2 hours) plus a nowcast if it ever offers one.
+// `url` is for the map (smoothed); `raw` is unsmoothed with snow drawn as rain, for reading pixels.
+async function rvFrames(past) {
+  const j = await getJson('https://api.rainviewer.com/public/weather-maps.json');
+  const all = (j.radar.past || []).slice(-(past + 1)).map(f => ({ ...f, fut: false }))
+    .concat((j.radar.nowcast || []).map(f => ({ ...f, fut: true })));
+  if (!all.length) throw new Error('no frames');
+  return all.map(f => ({ t: f.time * 1000, fut: f.fut, url: `${j.host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`,
+    raw: `${j.host}${f.path}/256/{z}/{x}/{y}/2/0_0.png`, maxNative: 7, src: 'rv' }));
 }
 
 function tileXY(lat, lon, z) {
@@ -37,14 +60,22 @@ const RAIN_LEVELS = [
   [20, [250, 245, 0]], [30, [255, 153, 0]], [50, [255, 40, 0]], [80, [180, 0, 104]]
 ];
 
+// RainViewer "Universal Blue" (its only free colour scheme), as approximate mm/h bands; 0 = under 1 mm/h.
+// Its colours shade smoothly between these stops, so every opaque pixel counts and takes the nearest stop.
+const RV_LEVELS = [
+  [0, [136, 221, 238]], [0, [0, 163, 224]], [3, [0, 85, 136]], [5, [255, 238, 0]], [10, [255, 170, 0]],
+  [25, [255, 68, 0]], [50, [193, 0, 0]], [100, [255, 170, 255]]
+];
+
 // Rain intensity band (mm/h lower bound) at a place in one radar frame, or -1 for none.
-// Reads a 3x3 block of pixels (about 450 m across at zoom 10) around the place and takes the heaviest.
+// Reads a 3x3 block of pixels around the place (about 450 m across for JMA at zoom 10, 3 km for RainViewer at zoom 7)
+// and takes the heaviest.
 async function rainAt(frame, lat, lon) {
-  const z = 10, [fx, fy] = tileXY(lat, lon, z);
+  const rv = frame.src === 'rv', z = rv ? 7 : 10, [fx, fy] = tileXY(lat, lon, z);
   const x = Math.floor(fx), y = Math.floor(fy);
-  const url = frame.url.replace('{z}', z).replace('{x}', x).replace('{y}', y);
+  const url = (frame.raw || frame.url).replace('{z}', z).replace('{x}', x).replace('{y}', y);
   const r = await fetch(url);
-  if (r.status === 404) return -1; // JMA has no tile where nothing falls
+  if (r.status === 404) return -1; // no tile where nothing falls
   if (!r.ok) throw new Error(r.status);
   const img = await createImageBitmap(await r.blob());
   const c = document.createElement('canvas');
@@ -58,11 +89,11 @@ async function rainAt(frame, lat, lon) {
   for (let i = 0; i < d.length; i += 4) {
     if (d[i + 3] < 128) continue;
     let lv = -1, dist = 1e9;
-    for (const [v, [R, G, B]] of RAIN_LEVELS) {
+    for (const [v, [R, G, B]] of rv ? RV_LEVELS : RAIN_LEVELS) {
       const e = (d[i] - R) ** 2 + (d[i + 1] - G) ** 2 + (d[i + 2] - B) ** 2;
       if (e < dist) { dist = e; lv = v; }
     }
-    if (dist < 3 * 40 * 40 && lv > best) best = lv; // ignore pixels that match no band (e.g. borders)
+    if ((rv || dist < 3 * 40 * 40) && lv > best) best = lv; // JMA: ignore pixels that match no band (e.g. borders)
   }
   return best;
 }
