@@ -1,7 +1,7 @@
 // Toolbar popup: radar for the selected place, the next hours of forecast, and saved places.
 // Adapted from the web app (../index.html); places and caches live in browser.storage.local so the
 // background script can read the selected place for the toolbar badge.
-/* global L, OM, APP_URL, getJson, jmaFrames, rainKey */
+/* global L, OM, APP_URL, REG, regionOf, RV_PERM, getJson, jmaFrames, rvFrames, rainKey */
 (async () => {
 const PAST = 6;            // frames of history (6 x 5 min = 30 min)
 const STEP_MS = 450;       // animation speed
@@ -12,7 +12,7 @@ const msg = t => { $('msg').textContent = t; $('msg').style.display = t ? 'block
 const S = browser.storage.local;
 const store = (k, v) => S.set({ [k]: v }).catch(() => {});
 
-const st = await S.get(['places', 'here', 'pos', 'fc', 'rain']);
+const st = await S.get(['places', 'here', 'pos', 'fc', 'rain', 'region', 'regHere']);
 
 // ---------- places ----------
 // places: saved [{name, lat, lon}]. here: the selected place {name, lat, lon, gps?}.
@@ -23,19 +23,46 @@ let here = st.here || null;
 const firstRun = (!here && !st.pos) || !!(here && here.def);
 if (!here) {
   const p = st.pos;
-  here = p ? { name: 'Current location', lat: p[0], lon: p[1], gps: true } : { name: 'Tokyo', lat: 35.681, lon: 139.767, def: true };
+  here = p ? { name: 'Current location', lat: p[0], lon: p[1], gps: true } : { ...REG.jp.home, def: true };
   store('here', here); // the badge follows the selected place
 }
+// region: 'jp' or 'au', which data sources to use. A place inside either country picks it; the 🇯🇵/🇦🇺 chip toggles.
+let region = regionOf(here) || (REG[st.region] ? st.region : 'jp');
+const regHere = st.regHere || {}; // the last place used in each region, so the toggle can go back to it
 const same = (a, b) => Math.abs(a.lat - b.lat) < 1e-4 && Math.abs(a.lon - b.lon) < 1e-4;
 const savedIdx = () => here.gps ? -1 : places.findIndex(p => same(p, here));
 
-// JMA nowcast tiles exist only at even zoom levels, so snap zoom to even numbers.
-const map = L.map('map', { zoomControl: false, zoomSnap: 2, zoomDelta: 2, minZoom: 4, maxZoom: 12, attributionControl: true })
-  .setView([here.lat, here.lon], 8);
+// Map, legend and zoom per region. JMA nowcast tiles exist only at even zoom levels, so in Japan zoom snaps to even numbers.
+const VIEW = {
+  jp: { base: 'https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', baseAttr: '地理院タイル', snap: 2, maxZoom: 12,
+    legend: [['80', '#b40068'], ['50', '#ff2800'], ['30', '#ff9900'], ['20', '#faf500'], ['10', '#0041ff'], ['5', '#218cff'], ['1', '#a0d2ff']] },
+  au: { base: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png',
+    baseAttr: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/attributions">CARTO</a>',
+    snap: 1, maxZoom: 10,
+    // RainViewer "Universal Blue" (its only free colour scheme), labelled in approximate mm/h.
+    legend: [['100', '#ffaaff'], ['50', '#c10000'], ['25', '#ff4400'], ['10', '#ffaa00'], ['5', '#ffee00'], ['3', '#005588'], ['0.6', '#00a3e0'], ['0.3', '#88ddee']] }
+};
+const map = L.map('map', { zoomControl: false, zoomSnap: VIEW[region].snap, zoomDelta: VIEW[region].snap, minZoom: 4,
+  maxZoom: VIEW[region].maxZoom, attributionControl: true }).setView([here.lat, here.lon], 8);
 map.attributionControl.setPrefix(false);
-L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', {
-  maxZoom: 12, maxNativeZoom: 12, attribution: '地理院タイル'
-}).addTo(map);
+// Links in the attribution open in a new tab (the popup can't navigate).
+map.attributionControl.getContainer().addEventListener('click', e => {
+  const a = e.target.closest('a'); if (!a) return;
+  e.preventDefault(); browser.tabs.create({ url: a.href }); window.close();
+});
+let baseLayer = null;
+function applyRegion() {
+  const R = VIEW[region];
+  if (baseLayer) map.removeLayer(baseLayer);
+  baseLayer = L.tileLayer(R.base, { maxZoom: 12, maxNativeZoom: 12, attribution: R.baseAttr }).addTo(map);
+  baseLayer.bringToBack();
+  map.options.zoomSnap = map.options.zoomDelta = R.snap;
+  map.setMaxZoom(R.maxZoom);
+  const z = Math.min(R.maxZoom, R.snap === 2 ? Math.round(map.getZoom() / 2) * 2 : Math.round(map.getZoom()));
+  if (z !== map.getZoom()) map.setZoom(z, { animate: false });
+  $('legend').innerHTML = R.legend.map(([v, c]) => `<span><i style="background:${c}"></i>${v}</span>`).join('');
+}
+applyRegion();
 const me = L.marker([here.lat, here.lon], { icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [14, 14] }), interactive: false }).addTo(map);
 const setDot = () => { const el = me.getElement(); if (el) el.firstChild.classList.toggle('pin', !here.gps); };
 setDot();
@@ -44,6 +71,9 @@ function select(p, opts = {}) {
   const moved = !same(p, here);
   here = { name: p.name, lat: +p.lat, lon: +p.lon, ...(p.gps ? { gps: true } : {}) };
   store('here', here);
+  const r = regionOf(here);
+  if (r && r !== region) setRegion(r); // a place in Australia gets Australian data, and the other way round
+  if (regionOf(here) === region) { regHere[region] = here; store('regHere', regHere); }
   me.setLatLng([here.lat, here.lon]);
   setDot();
   if (moved || opts.recenter) map.setView([here.lat, here.lon], map.getZoom());
@@ -52,19 +82,41 @@ function select(p, opts = {}) {
   if (moved || opts.force) forecast(true);
 }
 
-let locating = false;
+// Switch data sources. From the toggle, also go to the last place used in that region if the current one is outside it.
+let lastPos = st.pos || null;
+function setRegion(r, fromToggle) {
+  region = r; store('region', r);
+  applyRegion();
+  clearRadar(); refresh();
+  if (fromToggle) {
+    regToggles++; // a location fix requested before this toggle must not switch straight back
+    // A remembered GPS fix is only "current location" if the latest fix is still in that region; otherwise pin it.
+    const p = regHere[r], gpsThere = lastPos && regionOf({ lat: lastPos[0], lon: lastPos[1] }) === r;
+    if (regionOf(here) !== r) select(!p ? REG[r].home : p.gps && !gpsThere ? { name: p.name, lat: p.lat, lon: p.lon } : p, { recenter: true, force: true });
+    else { renderChips(); renderRain(); forecast(true); }
+  }
+}
+
+let locating = false, regToggles = 0;
 function locate(recenter) {
   if (!navigator.geolocation) { msg('Location not supported'); return; }
   locating = true; renderChips();
+  const toggles = regToggles;
   navigator.geolocation.getCurrentPosition(async pos => {
     locating = false;
     const lat = pos.coords.latitude, lon = pos.coords.longitude;
-    store('pos', [lat, lon]);
+    store('pos', [lat, lon]); lastPos = [lat, lon];
+    if (toggles !== regToggles && regionOf({ lat, lon }) !== region) { renderChips(); return; } // toggled away meanwhile
     // Keep the old label while the town name loads, then fill it in.
     const keep = here.gps && Math.abs(here.lat - lat) < 0.01 && Math.abs(here.lon - lon) < 0.01;
     select({ name: keep ? here.name : 'Current location', lat, lon, gps: true }, { recenter });
+    if (keep && here.name !== 'Current location') return; // same spot, already named (Nominatim asks clients not to repeat lookups)
     const name = await townName(lat, lon);
-    if (name && here.gps && same(here, { lat, lon })) { here.name = name; store('here', here); renderChips(); renderHead(); renderRain(); }
+    if (name && here.gps && same(here, { lat, lon })) {
+      here.name = name; store('here', here);
+      if (regHere[region] && same(regHere[region], here)) { regHere[region] = here; store('regHere', regHere); }
+      renderChips(); renderHead(); renderRain();
+    }
   }, () => {
     locating = false; renderChips();
     if (recenter) { msg('Location unavailable. Check macOS Location Services for Firefox.'); setTimeout(() => msg(''), 4000); }
@@ -72,6 +124,11 @@ function locate(recenter) {
 }
 
 async function townName(lat, lon) {
+  if (regionOf({ lat, lon }) === 'au') try {
+    const j = await getJson(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&accept-language=en&lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`);
+    const a = j.address || {};
+    return a.suburb || a.town || a.village || a.city_district || a.city || null;
+  } catch (e) { return null; }
   try {
     const j = await getJson(`https://mreversegeocoder.gsi.go.jp/reverse-geocoder/LonLatToAddress?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`);
     return (j.results && j.results.lv01Nm && j.results.lv01Nm !== '－') ? j.results.lv01Nm : null;
@@ -84,12 +141,14 @@ function renderChips() {
   places.forEach((p, i) => { h += `<button class="chip${i === si ? ' on' : ''}" data-i="${i}">${esc(p.name)}</button>`; });
   if (!here.gps && si < 0) h += `<button class="chip on tmp" data-a="tmp" title="Not saved: open search to save it">${esc(here.name)} ☆</button>`;
   h += `<button class="chip" data-a="find" title="Search and manage places">🔍</button>`;
+  h += `<button class="chip" data-a="reg" title="Switch between Japanese and Australian data">${REG[region].label}</button>`;
   $('top').innerHTML = h;
 }
 $('top').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.i != null) select(places[+b.dataset.i], { recenter: true });
   else if (b.dataset.a === 'gps') locate(true);
+  else if (b.dataset.a === 'reg') setRegion(region === 'jp' ? 'au' : 'jp', true);
   else openSheet();
 };
 
@@ -152,11 +211,12 @@ async function search() {
   $('save').style.display = q ? 'none' : '';
   if (!q) { $('res').innerHTML = ''; return; }
   $('res').innerHTML = '<div class="hint">Searching…</div>';
+  const cc = region === 'au' ? 'AU' : 'JP';
   // Open-Meteo knows cities, towns and landmarks in many languages; GSI knows every Japanese address.
   const om = q.length < 2 ? Promise.resolve([]) :
-    getJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=8&language=ja&format=json`, sig)
+    getJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=10&language=${region === 'au' ? 'en' : 'ja'}&format=json`, sig)
       .then(j => (j.results || []).map(r => ({ name: r.name, lat: r.latitude, lon: r.longitude,
-        sub: [r.admin1, r.admin2, r.country_code !== 'JP' ? r.country : ''].filter(Boolean).join(' · '), jp: r.country_code === 'JP' })))
+        sub: [r.admin1, r.admin2, r.country_code !== cc ? r.country : ''].filter(Boolean).join(' · '), jp: r.country_code === cc })))
       .catch(() => []);
   const gsi = !hasJa(q) ? Promise.resolve([]) :
     getJson(`https://msearch.gsi.go.jp/address-search/AddressSearch?q=${encodeURIComponent(q)}`, sig)
@@ -165,7 +225,7 @@ async function search() {
   const [a, b] = await Promise.all([om, gsi]);
   if (seq !== qSeq) return;
   const out = [];
-  // Japanese places first, then GSI addresses, then the rest of the world.
+  // Places in the current region first (then GSI addresses), then the rest of the world.
   for (const r of [...a.filter(r => r.jp), ...b, ...a.filter(r => !r.jp)])
     if (!out.some(o => Math.abs(o.lat - r.lat) < 0.01 && Math.abs(o.lon - r.lon) < 0.01)) out.push(r);
   results = out.slice(0, 12);
@@ -183,22 +243,11 @@ $('res').onclick = e => {
   closeSheet();
 };
 
-// Legend (JMA rainfall intensity colours, mm/h)
-$('legend').innerHTML = [['80', '#b40068'], ['50', '#ff2800'], ['30', '#ff9900'], ['20', '#faf500'], ['10', '#0041ff'], ['5', '#218cff'], ['1', '#a0d2ff']]
-  .map(([v, c]) => `<span><i style="background:${c}"></i>${v}</span>`).join('');
-
 $('full').onclick = e => { e.preventDefault(); browser.tabs.create({ url: APP_URL }); window.close(); };
 
 // ---------- radar frames ----------
-let frames = [], layers = [], cur = -1, timer = null, nowIdx = 0, source = 'jma';
+let frames = [], layers = [], cur = -1, timer = null, nowIdx = 0, source = 'jma', rSeq = 0;
 const hhmm = ms => new Date(ms).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
-
-async function loadRainViewer() {
-  const j = await getJson('https://api.rainviewer.com/public/weather-maps.json');
-  const all = (j.radar.past || []).slice(-(PAST + 1)).map(f => ({ ...f, fut: false }))
-    .concat((j.radar.nowcast || []).map(f => ({ ...f, fut: true })));
-  return all.map(f => ({ t: f.time * 1000, fut: f.fut, url: `${j.host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`, maxNative: 7 }));
-}
 
 function layerFor(i) {
   if (!layers[i]) {
@@ -221,6 +270,13 @@ function show(i) {
   $('time').innerHTML = `<b>${hhmm(f.t)}</b><small>${d === 0 ? '最新 (観測)' : (d > 0 ? '+' + d + '分 予報' : d + '分')}</small>`;
 }
 
+function clearRadar() {
+  play(false);
+  layers.forEach(l => l && map.removeLayer(l));
+  layers = []; cur = -1; frames = [];
+  $('slider').max = 0; $('time').className = ''; $('time').innerHTML = '<b>--:--</b><small>loading</small>';
+}
+
 const preloadAll = () => frames.forEach((_, i) => layerFor(i));
 
 function play(on) {
@@ -230,61 +286,89 @@ function play(on) {
   preloadAll();
   timer = setInterval(() => show((cur + 1) % frames.length), STEP_MS);
 }
-$('play').onclick = () => play(!timer);
+$('play').onclick = () => {
+  play(!timer);
+  // On pause with RainViewer, drop the hidden frames so panning doesn't reload all of them (100 requests a minute).
+  if (!timer && source === 'rv') layers.forEach((l, i) => { if (l && i !== cur) { map.removeLayer(l); layers[i] = null; } });
+};
 $('slider').oninput = e => { play(false); preloadAll(); show(+e.target.value); };
 
 async function refresh() {
-  let fr;
-  try { fr = await jmaFrames(PAST); source = 'jma'; msg(''); }
-  catch (e) {
-    try { fr = await loadRainViewer(); source = 'rv'; msg('JMA unavailable, using RainViewer'); }
-    catch (e2) { msg('Radar data unavailable. Check connection.'); return; }
+  let fr = null, src, note = '';
+  const seq = ++rSeq;
+  if (region === 'au') {
+    // Australia: RainViewer only, the past hour of 10-minute frames (its free tiles have no radar forecast).
+    try { fr = await rvFrames(PAST); src = 'rv'; } catch (e) { note = 'Radar data unavailable. Check connection.'; }
+  } else {
+    try { fr = await jmaFrames(PAST); src = 'jma'; }
+    catch (e) {
+      try { fr = await rvFrames(PAST); src = 'rv'; note = 'JMA unavailable, using RainViewer'; }
+      catch (e2) { note = 'Radar data unavailable. Check connection.'; }
+    }
   }
+  if (seq !== rSeq) return; // the region changed while this was loading
+  msg(note);
+  if (!fr) return;
   if (frames.length && fr[fr.length - 1].url === frames[frames.length - 1].url && fr.length === frames.length) return; // unchanged
-  play(false);
-  layers.forEach(l => l && map.removeLayer(l));
-  layers = []; cur = -1; frames = fr;
+  clearRadar(); frames = fr; source = src;
   nowIdx = frames.findIndex(f => f.fut) - 1;
   if (nowIdx < 0) nowIdx = frames.length - 1;
   $('slider').max = frames.length - 1;
   show(nowIdx);
   // Warm the other frames once the latest one is on screen, so Play is smooth.
-  layers[nowIdx].once('load', () => setTimeout(preloadAll, 300));
+  // Not with RainViewer: it allows 100 requests a minute, and hidden frames reload on every pan and zoom.
+  const first = layers[nowIdx];
+  if (source !== 'rv') first.once('load', () => setTimeout(() => { if (layers[nowIdx] === first) preloadAll(); }, 300));
 }
 
 // ---------- rain now / soon (computed by the background script for the badge) ----------
 let rain = st.rain || null;
+// Installs updated from a Japan-only version don't have RainViewer access (Firefox grants new site access only on install).
+let rvOk = await browser.permissions.contains(RV_PERM).catch(() => true);
 function renderRain() {
   const el = $('nc'), r = rain;
+  if (region === 'au' && !rvOk) {
+    el.style.display = 'block'; el.className = 'soon';
+    el.innerHTML = 'The rain badge in Australia needs access to RainViewer. <button id="rvok">Allow</button>';
+    $('rvok').onclick = () => browser.permissions.request(RV_PERM).then(ok => {
+      rvOk = ok; renderRain(); if (ok) browser.runtime.sendMessage('check').catch(() => {});
+    }).catch(() => {});
+    return;
+  }
   if (!r || r.key !== rainKey(here) || r.error || Date.now() - r.at > 15 * 60e3) { el.style.display = 'none'; return; }
   el.style.display = 'block';
-  if (r.now >= 0) { el.className = 'wet'; el.textContent = `☂ Raining now (${r.now === 0 ? 'under 1' : r.now + '+'} mm/h) by JMA radar at ${hhmm(r.obs)}`; }
-  else if (r.soon) { el.className = 'soon'; el.textContent = `☂ Rain likely in about ${r.soon.min} min (${r.soon.lv === 0 ? 'under 1' : r.soon.lv + '+'} mm/h), JMA nowcast`; }
+  const rv = r.src === 'rv', mmh = v => v === 0 ? 'under 1' : (rv ? 'about ' : '') + v + '+';
+  if (r.now >= 0) { el.className = 'wet'; el.textContent = `☂ Raining now (${mmh(r.now)} mm/h) by ${rv ? 'RainViewer' : 'JMA'} radar at ${hhmm(r.obs)}`; }
+  else if (r.soon) { el.className = 'soon'; el.textContent = `☂ Rain likely in about ${r.soon.min} min (${mmh(r.soon.lv)} mm/h), ${rv ? 'RainViewer' : 'JMA'} nowcast`; }
+  else if (rv) { el.className = ''; el.textContent = `No rain here right now (RainViewer radar, ${hhmm(r.obs)}; no radar forecast)`; }
   else { el.className = ''; el.textContent = `No rain expected here in the next hour (JMA nowcast, ${hhmm(r.obs)})`; }
 }
 browser.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.rain) { rain = ch.rain.newValue; renderRain(); } });
+browser.permissions.onAdded.addListener(() => { rvOk = true; renderRain(); });
 
 // ---------- forecast ----------
-// Temperature, rain amount, wind and weather from JMA's models (MSM) via Open-Meteo.
-// JMA's models have no rain probability, so that comes from Open-Meteo's default blend in a second, parallel request.
+// Japan: temperature, rain amount, wind and weather from JMA's models (MSM) via Open-Meteo. JMA's models have no rain
+// probability, so that comes from Open-Meteo's default blend in a second, parallel request.
+// Australia: Open-Meteo's default best match, which has rain probability itself, in one request.
 const WX = c => c == null ? ['', ''] : c <= 1 ? ['☀️', '🌙'] : c === 2 ? ['⛅', '☁️'] : c === 3 ? ['☁️', '☁️'] : c <= 48 ? ['🌫️', '🌫️']
   : c <= 55 ? ['🌦️', '🌧️'] : c <= 67 ? ['🌧️', '🌧️'] : c <= 77 ? ['🌨️', '🌨️'] : c <= 82 ? ['🌦️', '🌧️'] : c <= 86 ? ['🌨️', '🌨️'] : ['⛈️', '⛈️'];
 const fmtMm = v => v == null ? '' : v < 0.05 ? '' : v < 10 ? v.toFixed(1) : Math.round(v);
 const arrow = d => d == null ? '' : `<i style="transform:rotate(${Math.round(d)}deg)">↓</i>`;
 const rnd = v => v == null ? '–' : Math.round(v);
 let fcAt = 0, fcSeq = 0, shownStart = 0;
-const fcKey = p => p.lat.toFixed(2) + ',' + p.lon.toFixed(2); // ~1 km; the models' grids are coarser
+const fcKey = p => region + ':' + p.lat.toFixed(2) + ',' + p.lon.toFixed(2); // ~1 km; the models' grids are coarser
 
-async function fetchForecast(p) {
+async function fetchForecast(p, reg) {
   const q = `latitude=${p.lat.toFixed(2)}&longitude=${p.lon.toFixed(2)}&timezone=auto&timeformat=unixtime&forecast_hours=${HOURS + 3}`;
+  const jp = reg === 'jp';
   const [m, pr] = await Promise.all([
-    getJson(`${OM}?${q}&models=jma_seamless&wind_speed_unit=ms` +
+    getJson(`${OM}?${q}${jp ? '&models=jma_seamless' : ''}&wind_speed_unit=ms` +
       '&current=temperature_2m,wind_speed_10m,wind_direction_10m,is_day' +
-      '&hourly=temperature_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m,is_day'),
-    getJson(`${OM}?${q}&hourly=precipitation_probability`).catch(() => null)
+      '&hourly=temperature_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m,is_day' + (jp ? '' : ',precipitation_probability')),
+    jp ? getJson(`${OM}?${q}&hourly=precipitation_probability`).catch(() => null) : null
   ]);
-  const hp = {};
-  if (pr) (pr.hourly.time || []).forEach((t, i) => hp[t] = pr.hourly.precipitation_probability[i]);
+  const hp = {}, pp = pr || (jp ? null : m);
+  if (pp) (pp.hourly.time || []).forEach((t, i) => hp[t] = (pp.hourly.precipitation_probability || [])[i]);
   const H = m.hourly, C = m.current;
   return {
     off: m.utc_offset_seconds || 0,
@@ -337,7 +421,7 @@ async function forecast(placeChanged) {
   } else if (c && firstHour(c.f) !== shownStart) renderForecast(c.f);
   if (c && Date.now() - c.at < 10 * 60e3) { renderHead(); return; } // fresh enough
   try {
-    const f = await (inflight[key] || (inflight[key] = fetchForecast(p).finally(() => delete inflight[key])));
+    const f = await (inflight[key] || (inflight[key] = fetchForecast(p, region).finally(() => delete inflight[key])));
     fcCache[key] = { at: Date.now(), f };
     Object.keys(fcCache).sort((a, b) => fcCache[b].at - fcCache[a].at).slice(8).forEach(k => delete fcCache[k]);
     store('fc', fcCache);
