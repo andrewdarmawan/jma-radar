@@ -180,7 +180,7 @@ public class RadarWidget extends AppWidgetProvider {
         Thread fc = anyRoom ? Forecast.startIfNeeded(c, loc[0], loc[1]) : null;
         Radar.Frame frame;
         try {
-            frame = Radar.latestFrame();
+            frame = Radar.latestFrame(Radar.inJapan(loc[0], loc[1]));
         } catch (Exception e) {
             showError(c, mgr, ids, "offline");
             return;
