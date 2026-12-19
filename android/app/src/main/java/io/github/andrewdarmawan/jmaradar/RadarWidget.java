@@ -180,7 +180,7 @@ public class RadarWidget extends AppWidgetProvider {
         Thread fc = anyRoom ? Forecast.startIfNeeded(c, loc[0], loc[1]) : null;
         Radar.Frame frame;
         try {
-            frame = Radar.latestFrame();
+            frame = Radar.latestFrame(Radar.inJapan(loc[0], loc[1]));
         } catch (Exception e) {
             showError(c, mgr, ids, "offline");
             return;
@@ -224,7 +224,7 @@ public class RadarWidget extends AppWidgetProvider {
             String time = DateFormat.getTimeFormat(c).format(new Date(frame.time))
                 + ("JMA".equals(frame.source) ? "" : " · " + frame.source);
             for (int i = 0; i < ids.length; i++) {
-                Radar.Result res = r.render(sizes[i][0], sizes[i][1]);
+                Radar.Result res = r.render(sizes[i][0], sizes[i][1], dims[i][0]);
                 if (res == null) {
                     complete = false;
                     showError(c, mgr, new int[] { ids[i] }, "no data");

@@ -35,11 +35,16 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-/** Radar frame lookup, tile download and map rendering. Same data sources as the PWA. */
+/**
+ * Radar frame lookup, tile download and map rendering. Same data sources as the PWA: in Japan JMA's radar on GSI's
+ * map; anywhere else (Australia in particular) RainViewer's radar on a CARTO/OpenStreetMap map, as the BoM has no
+ * public radar tiles any more.
+ */
 final class Radar {
     static final String PWA_URL = "https://andrewdarmawan.github.io/jma-radar/";
     static final String JMA = "https://www.jma.go.jp/bosai/jmatile/data/nowc/";
     static final String BASE = "https://cyberjapandata.gsi.go.jp/xyz/pale/%d/%d/%d.png";
+    static final String BASE_OSM = "https://a.basemaps.cartocdn.com/light_all/%d/%d/%d.png";
     static final String RAINVIEWER = "https://api.rainviewer.com/public/weather-maps.json";
     static final double DEFAULT_LAT = 35.681, DEFAULT_LON = 139.767; // Tokyo station
     static final int DEFAULT_ZOOM = 9;
@@ -88,6 +93,16 @@ final class Radar {
             .putLong("lon", Double.doubleToLongBits(lon))
             .putLong("locTime", when)
             .apply();
+    }
+
+    /** Japan gets JMA data; same box as the PWA's Japan region. */
+    static boolean inJapan(double lat, double lon) {
+        return lat > 20 && lat < 46.5 && lon > 122 && lon < 154;
+    }
+
+    /** Same box as the PWA's Australia region (only used for labels; everything outside Japan uses global data). */
+    static boolean inAustralia(double lat, double lon) {
+        return lat > -45 && lat < -9 && lon > 112 && lon < 155;
     }
 
     static int zoom(Context c) { return prefs(c).getInt("zoom", DEFAULT_ZOOM); }
@@ -174,7 +189,9 @@ final class Radar {
             f.getLong("time") * 1000, 7, false, "RainViewer");
     }
 
-    static Frame latestFrame() throws Exception {
+    /** Japan: JMA, falling back to RainViewer. Elsewhere: RainViewer (JMA's tiles only cover Japan). */
+    static Frame latestFrame(boolean japan) throws Exception {
+        if (!japan) return latestRainViewer();
         try {
             return latestJma();
         } catch (Exception e) {
@@ -195,6 +212,7 @@ final class Radar {
     static final class Renderer {
         final Context ctx;
         final Frame frame;
+        final boolean japan; // base map: GSI in Japan, CARTO/OpenStreetMap elsewhere
         final double lat, lon;
         final int zoom;
         final long deadline; // SystemClock.elapsedRealtime() by which every tile wait must end
@@ -204,6 +222,7 @@ final class Radar {
         Renderer(Context ctx, Frame frame, double lat, double lon, int zoom, long deadline) {
             this.ctx = ctx; this.frame = frame; this.lat = lat; this.lon = lon; this.zoom = zoom;
             this.deadline = deadline;
+            this.japan = inJapan(lat, lon);
         }
 
         void close() { pool.shutdownNow(); }
@@ -219,13 +238,13 @@ final class Radar {
         }
 
         private Bitmap baseTile(int z, int x, int y) throws IOException {
-            File dir = new File(ctx.getCacheDir(), "base");
+            File dir = new File(ctx.getCacheDir(), japan ? "base" : "base-osm");
             File file = new File(dir, z + "_" + x + "_" + y + ".png");
             if (file.exists() && System.currentTimeMillis() - file.lastModified() < BASE_CACHE_MS) {
                 Bitmap bm = BitmapFactory.decodeFile(file.getPath());
                 if (bm != null) return bm;
             }
-            byte[] b = get(String.format(java.util.Locale.ROOT, BASE, z, x, y));
+            byte[] b = get(String.format(java.util.Locale.ROOT, japan ? BASE : BASE_OSM, z, x, y));
             if (b == null) return null;
             dir.mkdirs();
             File tmp = new File(dir, file.getName() + ".tmp");
@@ -270,8 +289,11 @@ final class Radar {
             return out;
         }
 
-        /** Returns null if not a single radar tile could be loaded (so we don't show a misleading empty map). */
-        Result render(int w, int h) {
+        /**
+         * Returns null if not a single radar tile could be loaded (so we don't show a misleading empty map).
+         * wdp is the map's width on screen in dp (0 if unknown), used to keep the credit clear of the ↗ button.
+         */
+        Result render(int w, int h, int wdp) {
             List<Object[]> basePlan = plan(true, w, h);
             List<Object[]> radarPlan = plan(false, w, h);
             Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565);
@@ -285,7 +307,9 @@ final class Radar {
                 } catch (Exception ignored) { // base map gaps are harmless
                 }
             }
-            Paint radar = new Paint(); // nearest-neighbour keeps the radar cells crisp when scaled up
+            // Nearest-neighbour keeps JMA's 1 km cells crisp when scaled up. RainViewer tiles stop at zoom 7, so at
+            // widget zooms they are scaled 2-16x: smooth them, as the PWA does, rather than show big blocks.
+            Paint radar = "JMA".equals(frame.source) ? new Paint() : new Paint(Paint.FILTER_BITMAP_FLAG);
             radar.setAlpha(205);
             int got = 0, failed = 0;
             for (Object[] t : radarPlan) {
@@ -302,9 +326,15 @@ final class Radar {
             // source credit, top-left (bottom has the time label, top-right the open button)
             Paint txt = new Paint(Paint.ANTI_ALIAS_FLAG);
             txt.setTextSize(Math.max(10f, h / 32f));
-            String credit = ("JMA".equals(frame.source) ? "気象庁" : frame.source) + " / 地理院タイル";
+            String credit = ("JMA".equals(frame.source) ? "気象庁" : frame.source)
+                + (japan ? " / 地理院タイル" : " / © OpenStreetMap © CARTO");
             // inset so the rounded corner (clipToOutline) doesn't clip the first character
-            float tx = Math.max(8, w / 28f), ty = txt.getTextSize() + Math.max(4, h / 60f);
+            float tx = Math.max(8, w / 28f);
+            // The ↗ button takes 44 dp (36 + margin) at the top right; shrink a long credit to fit before it.
+            float avail = w - tx - (wdp > 0 ? w * 48f / wdp : w * 0.2f);
+            float tw = txt.measureText(credit);
+            if (tw > avail && avail > 0) txt.setTextSize(txt.getTextSize() * avail / tw);
+            float ty = txt.getTextSize() + Math.max(4, h / 60f);
             txt.setStyle(Paint.Style.STROKE);
             txt.setStrokeWidth(3);
             txt.setColor(0xCCFFFFFF);
