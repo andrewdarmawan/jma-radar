@@ -2,5 +2,5 @@
 <resources>
     <string name="app_name">雨雲 Radar</string>
     <string name="widget_name">雨雲 Radar</string>
-    <string name="widget_desc">Latest JMA rain radar around you</string>
+    <string name="widget_desc">Latest rain radar around you (Japan and Australia)</string>
 </resources>

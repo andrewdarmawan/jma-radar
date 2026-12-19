@@ -158,6 +158,9 @@ public class MainActivity extends Activity {
         if (Radar.hasLocation(this)) {
             double[] loc = Radar.location(this);
             s.append(String.format(Locale.ROOT, "Location: %.3f, %.3f", loc[0], loc[1]));
+            s.append(Radar.inJapan(loc[0], loc[1]) ? "\nData: Japan (JMA radar and forecast)"
+                : (Radar.inAustralia(loc[0], loc[1]) ? "\nData: Australia" : "\nData: outside Japan")
+                    + " (RainViewer radar, Open-Meteo forecast)");
         } else {
             s.append("Location: not set yet (showing Tokyo).");
         }

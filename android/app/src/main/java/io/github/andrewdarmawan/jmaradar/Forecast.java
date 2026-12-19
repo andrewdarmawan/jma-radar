@@ -13,10 +13,10 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Next few hours for the widget's strip, from Open-Meteo (same sources as the PWA): temperature,
+ * Next few hours for the widget's strip, from Open-Meteo (same sources as the PWA). In Japan: temperature,
  * rain amount and weather from JMA's MSM via models=jma_seamless, rain chance from Open-Meteo's
- * default blend (JMA's models have none). Cached in prefs and refetched every 30 minutes or after
- * moving, so the 5-minute radar refresh costs nothing extra.
+ * default blend (JMA's models have none). Elsewhere (e.g. Australia) everything comes from the default
+ * blend. Cached in prefs and refetched every 30 minutes or after moving, so the 5-minute radar refresh costs nothing extra.
  */
 final class Forecast {
     private static final String OM = "https://api.open-meteo.com/v1/forecast";
@@ -48,6 +48,8 @@ final class Forecast {
     }
 
     private static boolean samePlace(SharedPreferences p, String prefix, double lat, double lon) {
+        // fcJp: which models the cached forecast came from (older caches have none and were JMA).
+        if (prefix.equals("fc") && p.getBoolean("fcJp", true) != Radar.inJapan(lat, lon)) return false;
         return Math.abs(p.getFloat(prefix + "Lat", 999) - lat) < 0.02 && Math.abs(p.getFloat(prefix + "Lon", 999) - lon) < 0.02;
     }
 
@@ -84,7 +86,8 @@ final class Forecast {
             // Both requests run at once; the rain chance one is optional.
             FutureTask<JSONObject> chance = new FutureTask<>(() -> json(OM + "?" + q + "&hourly=precipitation_probability"));
             new Thread(chance, "forecast-chance").start();
-            JSONObject m = json(OM + "?" + q + "&models=jma_seamless&current=temperature_2m,is_day&hourly=temperature_2m,precipitation,weather_code,is_day");
+            boolean jp = Radar.inJapan(lat, lon);
+            JSONObject m = json(OM + "?" + q + (jp ? "&models=jma_seamless" : "") + "&current=temperature_2m,is_day&hourly=temperature_2m,precipitation,weather_code,is_day");
             JSONObject pr = null;
             try {
                 pr = chance.get(); // bounded by the HTTP timeouts in Radar.get
@@ -116,7 +119,7 @@ final class Forecast {
                 ed.remove("fcCurT");
             }
             ed.putString("fcH", out.toString()).putInt("fcOff", m.optInt("utc_offset_seconds", 9 * 3600))
-                .putLong("fcHAt", System.currentTimeMillis()).putFloat("fcLat", (float) lat).putFloat("fcLon", (float) lon).apply();
+                .putLong("fcHAt", System.currentTimeMillis()).putFloat("fcLat", (float) lat).putFloat("fcLon", (float) lon).putBoolean("fcJp", jp).apply();
         } catch (Exception ignored) {
         }
     }

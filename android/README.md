@@ -1,7 +1,18 @@
 # 雨雲 Radar widget (Android)
 
 A tiny native app whose main job is a home screen widget showing the latest
-JMA rain radar around you on a GSI base map. No Play Store, no ads, no tracking.
+rain radar around you. No Play Store, no ads, no tracking.
+
+## Japan and Australia
+
+The widget picks its data sources from your saved location, the same way the PWA's 🇯🇵/🇦🇺 toggle does:
+
+- **In Japan**: JMA radar (1 km) on a GSI base map, and an hourly strip from JMA's MSM via Open-Meteo.
+- **Anywhere else, Australia included**: RainViewer radar (the BoM no longer offers public radar tiles) on a
+  CARTO/OpenStreetMap base map, and an hourly strip from Open-Meteo's best-match forecast. RainViewer's free tiles are
+  coarser (they stop at zoom 7) and use its blue-to-red colour scale, as in the PWA's Australia legend.
+
+After flying between countries, open the app once so it picks up your new location; the widget switches by itself.
 
 ## Install
 
@@ -19,10 +30,10 @@ Updating: install a newer APK the same way; it installs over the old one and kee
 
 - **Tap the map**: refresh now (a spinner shows in the corner).
 - **↗ button**: opens the full radar PWA (animation, forecast) at https://andrewdarmawan.github.io/jma-radar/.
-- Bottom-left label: time of the radar image. "RainViewer" appears when JMA was unreachable and the fallback was used.
+- Bottom-left label: time of the radar image. "RainViewer" appears outside Japan, or in Japan when JMA was unreachable and the fallback was used.
 - **Next few hours** (when the widget is at least about 120 × 140 dp, e.g. 2×2 or bigger): a strip under the map with
   3 to 6 hours, depending on width. Each column shows the hour (19時 = temperature at 19:00, rain from 19:00 to 20:00), weather, temperature, and
-  rain amount in mm when rain is expected, otherwise the chance of rain. Same Open-Meteo / JMA MSM data as the PWA.
+  rain amount in mm when rain is expected, otherwise the chance of rain. Same Open-Meteo data as the PWA (JMA MSM in Japan, best match elsewhere).
   It is fetched at most every 30 minutes (two small JSON requests in parallel, also after a failure), only when a widget is big enough to show it, and hides itself if no forecast newer than 6 hours is available.
 - Open the app to update your location or change the map size (130 km across by default).
 
