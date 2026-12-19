@@ -27,6 +27,7 @@ input{font:inherit}
 #nc{margin:0 8px 6px;padding:5px 9px;border-radius:8px;background:var(--card);border:1px solid var(--line);font-size:12px;display:none}
 #nc.wet{border-color:var(--rain)}
 #nc.soon{border-color:var(--fut)}
+#nc button{height:24px;font-size:12px;padding:0 10px;margin-left:6px;background:var(--acc);color:#04121f;font-weight:600}
 /* forecast */
 #fch{display:flex;gap:8px;align-items:baseline;padding:0 10px 4px;color:var(--mut);font-size:11px}
 #fch b{color:var(--fg);font-size:13px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

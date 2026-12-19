@@ -1,5 +1,5 @@
 // Shared by the popup and the background script.
-/* exported JMA, OM, APP_URL, REG, regionOf, getJson, jmaFrames, rvFrames, tileXY, rainAt, RAIN_LEVELS, RV_LEVELS, rainKey */
+/* exported JMA, OM, APP_URL, REG, regionOf, RV_PERM, getJson, jmaFrames, rvFrames, tileXY, rainAt, RAIN_LEVELS, RV_LEVELS, rainKey */
 const JMA = 'https://www.jma.go.jp/bosai/jmatile/data/nowc/';
 const OM = 'https://api.open-meteo.com/v1/forecast';
 const APP_URL = 'https://andrewdarmawan.github.io/jma-radar/';
@@ -14,6 +14,9 @@ const REG = {
     box: p => p.lat > -45 && p.lat < -9 && p.lon > 112 && p.lon < 155 }
 };
 const regionOf = p => Object.keys(REG).find(r => REG[r].box(p)) || null;
+// Reading RainViewer tile pixels (the Australian badge) needs this site access. Firefox grants manifest host permissions
+// only on a fresh install, not on an update, so the popup offers a button to request it.
+const RV_PERM = { origins: ['https://*.rainviewer.com/*'] };
 
 async function getJson(url, signal) {
   const r = await fetch(url, { cache: 'no-store', signal });
@@ -60,12 +63,26 @@ const RAIN_LEVELS = [
   [20, [250, 245, 0]], [30, [255, 153, 0]], [50, [255, 40, 0]], [80, [180, 0, 104]]
 ];
 
-// RainViewer "Universal Blue" (its only free colour scheme), as approximate mm/h bands; 0 = under 1 mm/h.
-// Its colours shade smoothly between these stops, so every opaque pixel counts and takes the nearest stop.
+// RainViewer "Universal Blue" (its only free colour scheme) stops, as approximate mm/h; 0 = under 1 mm/h.
+// Its colours shade smoothly between stops, so a pixel takes the lower stop of the segment it lies on (a lower bound,
+// like the JMA bands) unless it is right at the upper one.
 const RV_LEVELS = [
   [0, [136, 221, 238]], [0, [0, 163, 224]], [3, [0, 85, 136]], [5, [255, 238, 0]], [10, [255, 170, 0]],
   [25, [255, 68, 0]], [50, [193, 0, 0]], [100, [255, 170, 255]]
 ];
+
+// Nearest segment between consecutive Universal Blue stops; its lower stop's value, or the upper's if the pixel is at it.
+function rvLevel(r, g, b) {
+  let best = 1e9, lv = 0;
+  for (let k = 0; k < RV_LEVELS.length - 1; k++) {
+    const [v0, a] = RV_LEVELS[k], [v1, c] = RV_LEVELS[k + 1];
+    const e = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], p = [r - a[0], g - a[1], b - a[2]];
+    const t = Math.max(0, Math.min(1, (p[0] * e[0] + p[1] * e[1] + p[2] * e[2]) / (e[0] ** 2 + e[1] ** 2 + e[2] ** 2)));
+    const dist = (p[0] - t * e[0]) ** 2 + (p[1] - t * e[1]) ** 2 + (p[2] - t * e[2]) ** 2;
+    if (dist < best) { best = dist; lv = t > 0.9 ? v1 : v0; }
+  }
+  return lv;
+}
 
 // Rain intensity band (mm/h lower bound) at a place in one radar frame, or -1 for none.
 // Reads a 3x3 block of pixels around the place (about 450 m across for JMA at zoom 10, 3 km for RainViewer at zoom 7)
@@ -88,12 +105,19 @@ async function rainAt(frame, lat, lon) {
   let best = -1;
   for (let i = 0; i < d.length; i += 4) {
     if (d[i + 3] < 128) continue;
+    if (rv) {
+      // Universal Blue has no greys, so a grey or white pixel is a notice or placeholder tile, not rain.
+      if (Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]) < 30) continue;
+      const lv = rvLevel(d[i], d[i + 1], d[i + 2]);
+      if (lv > best) best = lv;
+      continue;
+    }
     let lv = -1, dist = 1e9;
-    for (const [v, [R, G, B]] of rv ? RV_LEVELS : RAIN_LEVELS) {
+    for (const [v, [R, G, B]] of RAIN_LEVELS) {
       const e = (d[i] - R) ** 2 + (d[i + 1] - G) ** 2 + (d[i + 2] - B) ** 2;
       if (e < dist) { dist = e; lv = v; }
     }
-    if ((rv || dist < 3 * 40 * 40) && lv > best) best = lv; // JMA: ignore pixels that match no band (e.g. borders)
+    if (dist < 3 * 40 * 40 && lv > best) best = lv; // ignore pixels that match no band (e.g. borders)
   }
   return best;
 }

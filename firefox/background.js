@@ -1,7 +1,7 @@
 // Toolbar badge: is it raining at the selected place now, or will it within the hour (JMA nowcast)?
 // In Australia it reads RainViewer's latest frame (rain now only: RainViewer's free tiles have no forecast).
 // Runs every 5 minutes (JMA publishes a new frame every 5 minutes) and whenever the selected place or region changes.
-/* global REG, regionOf, jmaFrames, rvFrames, rainAt, rainKey */
+/* global REG, regionOf, RV_PERM, jmaFrames, rvFrames, rainAt, rainKey */
 const BADGE = {
   jma: { bg: { 0: '#a0d2ff', 1: '#a0d2ff', 5: '#218cff', 10: '#0041ff', 20: '#faf500', 30: '#ff9900', 50: '#ff2800', 80: '#b40068' },
     dark: new Set([0, 1, 20, 30]) },
@@ -39,6 +39,8 @@ async function update() {
     }
   } catch (e) {
     rain = { key: rainKey(here), name: here.name, at: Date.now(), src: reg === 'au' ? 'rv' : 'jma', error: true };
+    // Without site access the tile pixels can't be read: say so rather than "offline?".
+    if (reg === 'au' && !(await browser.permissions.contains(RV_PERM).catch(() => true))) rain.perm = true;
   }
   await browser.storage.local.set({ rain });
   await show(rain);
@@ -48,7 +50,10 @@ async function show(r) {
   const a = browser.action;
   let text = '', title = '雨雲 Radar', bg = '#4fc3f7', fg = '#04121f';
   const B = BADGE[(r && r.src) || 'jma'], approx = r && r.src === 'rv' ? 'about ' : '';
-  if (r && r.error) { text = '?'; bg = '#5f6b7d'; fg = '#ffffff'; title = `雨雲 Radar: couldn't check the radar for ${r.name} (offline?)`; }
+  if (r && r.error) {
+    text = '?'; bg = '#5f6b7d'; fg = '#ffffff';
+    title = r.perm ? `雨雲 Radar: allow RainViewer access in the popup for the rain badge at ${r.name}` : `雨雲 Radar: couldn't check the radar for ${r.name} (offline?)`;
+  }
   else if (r && r.now >= 0) {
     text = r.now === 0 ? '☂' : String(r.now);
     bg = B.bg[r.now] || '#5aa9ff'; fg = B.dark.has(r.now) ? '#04121f' : '#ffffff';
@@ -74,4 +79,5 @@ browser.storage.onChanged.addListener((ch, area) => {
   if (!o || !n || rainKey(o) !== rainKey(n) || o.name !== n.name) check();
 });
 browser.runtime.onMessage.addListener(m => { if (m === 'check') return check(); });
+browser.permissions.onAdded.addListener(() => check()); // RainViewer access granted from the popup
 // No top-level check(): the event that woke this page (alarm, startup, place change, popup) already runs one.

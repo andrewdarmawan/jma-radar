@@ -1,7 +1,7 @@
 // Toolbar popup: radar for the selected place, the next hours of forecast, and saved places.
 // Adapted from the web app (../index.html); places and caches live in browser.storage.local so the
 // background script can read the selected place for the toolbar badge.
-/* global L, OM, APP_URL, REG, regionOf, getJson, jmaFrames, rvFrames, rainKey */
+/* global L, OM, APP_URL, REG, regionOf, RV_PERM, getJson, jmaFrames, rvFrames, rainKey */
 (async () => {
 const PAST = 6;            // frames of history (6 x 5 min = 30 min)
 const STEP_MS = 450;       // animation speed
@@ -323,8 +323,18 @@ async function refresh() {
 
 // ---------- rain now / soon (computed by the background script for the badge) ----------
 let rain = st.rain || null;
+// Installs updated from a Japan-only version don't have RainViewer access (Firefox grants new site access only on install).
+let rvOk = await browser.permissions.contains(RV_PERM).catch(() => true);
 function renderRain() {
   const el = $('nc'), r = rain;
+  if (region === 'au' && !rvOk) {
+    el.style.display = 'block'; el.className = 'soon';
+    el.innerHTML = 'The rain badge in Australia needs access to RainViewer. <button id="rvok">Allow</button>';
+    $('rvok').onclick = () => browser.permissions.request(RV_PERM).then(ok => {
+      rvOk = ok; renderRain(); if (ok) browser.runtime.sendMessage('check').catch(() => {});
+    }).catch(() => {});
+    return;
+  }
   if (!r || r.key !== rainKey(here) || r.error || Date.now() - r.at > 15 * 60e3) { el.style.display = 'none'; return; }
   el.style.display = 'block';
   const rv = r.src === 'rv', mmh = v => v === 0 ? 'under 1' : (rv ? 'about ' : '') + v + '+';
@@ -334,6 +344,7 @@ function renderRain() {
   else { el.className = ''; el.textContent = `No rain expected here in the next hour (JMA nowcast, ${hhmm(r.obs)})`; }
 }
 browser.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.rain) { rain = ch.rain.newValue; renderRain(); } });
+browser.permissions.onAdded.addListener(() => { rvOk = true; renderRain(); });
 
 // ---------- forecast ----------
 // Japan: temperature, rain amount, wind and weather from JMA's models (MSM) via Open-Meteo. JMA's models have no rain

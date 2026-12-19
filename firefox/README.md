@@ -28,7 +28,9 @@ Saved places are stored in Firefox only (the web app's places on your phone are 
 3. Pin it: click the puzzle-piece icon in the toolbar → ⚙ next to 雨雲 Radar → **Pin to Toolbar**.
 4. For 📍 to work on a Mac: System Settings → Privacy & Security → Location Services → turn on Firefox.
 
-Updates install themselves: Firefox checks the `updates.json` next to the XPI about once a day. An update that needs a new site permission (the Australia update adds RainViewer) waits for you to approve it from the Firefox menu (≡) or `about:addons`.
+Updates install themselves: Firefox checks the `updates.json` next to the XPI about once a day.
+
+The rain badge in Australia reads RainViewer's radar tiles, which needs access to RainViewer. A fresh install has it; Firefox doesn't grant it to an install updated from the Japan-only version, so the popup shows an **Allow** button in Australia until you grant it (or allow it in `about:addons` → 雨雲 Radar → Permissions).
 
 ## How it is built and signed
 
