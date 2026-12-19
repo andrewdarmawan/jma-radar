@@ -67,8 +67,8 @@ const RAIN_LEVELS = [
 // Its colours shade smoothly between stops, so a pixel takes the lower stop of the segment it lies on (a lower bound,
 // like the JMA bands) unless it is right at the upper one.
 const RV_LEVELS = [
-  [0, [136, 221, 238]], [0, [0, 163, 224]], [3, [0, 85, 136]], [5, [255, 238, 0]], [10, [255, 170, 0]],
-  [25, [255, 68, 0]], [50, [193, 0, 0]], [100, [255, 170, 255]]
+  [0, [136, 221, 238]], [0, [0, 163, 224]], [1, [0, 127, 180]], [3, [0, 85, 136]], [5, [255, 238, 0]], [10, [255, 170, 0]],
+  [25, [255, 68, 0]], [50, [193, 0, 0]], [100, [255, 170, 255]], [100, [255, 78, 255]]
 ];
 
 // Nearest segment between consecutive Universal Blue stops; its lower stop's value, or the upper's if the pixel is at it.
@@ -106,9 +106,11 @@ async function rainAt(frame, lat, lon) {
   for (let i = 0; i < d.length; i += 4) {
     if (d[i + 3] < 128) continue;
     if (rv) {
-      // Universal Blue has no greys, so a grey or white pixel is a notice or placeholder tile, not rain.
-      if (Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]) < 30) continue;
-      const lv = rvLevel(d[i], d[i + 1], d[i + 2]);
+      // Under 15 dBZ (drizzle, clutter) Universal Blue is a translucent beige layer: not counted, like the legend.
+      if (d[i + 3] < 250) continue;
+      const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]);
+      // 65 dBZ and up is pure white. Other greys are a notice or placeholder tile, not rain.
+      const lv = mn >= 240 ? 100 : mx - mn < 30 ? -1 : rvLevel(d[i], d[i + 1], d[i + 2]);
       if (lv > best) best = lv;
       continue;
     }

@@ -5,7 +5,7 @@
 const BADGE = {
   jma: { bg: { 0: '#a0d2ff', 1: '#a0d2ff', 5: '#218cff', 10: '#0041ff', 20: '#faf500', 30: '#ff9900', 50: '#ff2800', 80: '#b40068' },
     dark: new Set([0, 1, 20, 30]) },
-  rv: { bg: { 0: '#88ddee', 3: '#005588', 5: '#ffee00', 10: '#ffaa00', 25: '#ff4400', 50: '#c10000', 100: '#ffaaff' },
+  rv: { bg: { 0: '#88ddee', 1: '#007fb4', 3: '#005588', 5: '#ffee00', 10: '#ffaa00', 25: '#ff4400', 50: '#c10000', 100: '#ffaaff' },
     dark: new Set([0, 5, 10, 100]) }
 };
 const SRC_NAME = { jma: 'JMA radar', rv: 'RainViewer radar' };
