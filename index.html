@@ -146,8 +146,8 @@ const REG = {
     base: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png', baseAttr: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/attributions">CARTO</a>',
     snap: 1, maxZoom: 10,
     // RainViewer "Universal Blue" (its only free colour scheme), labelled in approximate mm/h.
-    legend: [['100','#ffaaff'],['50','#c10000'],['25','#ff4400'],['3','#005588'],['0.6','#00a3e0'],['0.3','#88ddee']],
-    src: 'Radar: <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a> (past 2 h, no radar forecast). Forecast: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> best match (ECMWF, GFS…).' }
+    legend: [['100','#ffaaff'],['50','#c10000'],['25','#ff4400'],['10','#ffaa00'],['5','#ffee00'],['3','#005588'],['0.6','#00a3e0'],['0.3','#88ddee']],
+    src: 'Radar: <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a> (past hour, no radar forecast). Forecast: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> best match (ECMWF, GFS…).' }
 };
 const regionOf = p => Object.keys(REG).find(r => REG[r].box(p)) || null;
 
@@ -191,7 +191,7 @@ function select(p, opts = {}) {
   store('here', here);
   const r = regionOf(here);
   if (r && r !== region) setRegion(r); // a place in Australia gets Australian data, and the other way round
-  regHere[region] = here; store('regHere', regHere);
+  if (regionOf(here) === region) { regHere[region] = here; store('regHere', regHere); }
   me.setLatLng([here.lat, here.lon]);
   setDot();
   if (far || opts.recenter) map.setView([here.lat, here.lon], map.getZoom());
@@ -205,24 +205,30 @@ function setRegion(r, fromToggle) {
   applyRegion();
   clearRadar(); refresh();
   if (fromToggle) {
-    if (regionOf(here) !== r) select(regHere[r] || REG[r].home, { recenter: true, force: true });
+    regToggles++; // a GPS fix requested before this toggle must not switch straight back
+    // A remembered GPS fix is only "current location" if the latest fix is still in that region; otherwise pin it.
+    const p = regHere[r], pos = load('pos', null), gpsThere = pos && regionOf({ lat: pos[0], lon: pos[1] }) === r;
+    if (regionOf(here) !== r) select(!p ? REG[r].home : p.gps && !gpsThere ? { name: p.name, lat: p.lat, lon: p.lon } : p, { recenter: true, force: true });
     else { renderChips(); forecast(true); }
   }
 }
 
-let locating = false;
+let locating = false, regToggles = 0;
 function locate(recenter) {
   if (!navigator.geolocation) { msg('Location not supported'); return; }
   locating = true; renderChips();
+  const toggles = regToggles;
   navigator.geolocation.getCurrentPosition(async pos => {
     locating = false;
     const lat = pos.coords.latitude, lon = pos.coords.longitude;
     store('pos', [lat, lon]);
+    if (toggles !== regToggles && regionOf({ lat, lon }) !== region) { renderChips(); return; } // toggled away meanwhile
     // Keep the old label while the town name loads, then fill it in.
     const keep = here.gps && Math.abs(here.lat - lat) < 0.01 && Math.abs(here.lon - lon) < 0.01;
     select({ name: keep ? here.name : 'Current location', lat, lon, gps: true }, { recenter });
+    if (keep && here.name !== 'Current location') return; // same spot, already named (Nominatim asks clients not to repeat lookups)
     const name = await townName(lat, lon);
-    if (name && here.gps && same(here, { lat, lon })) { here.name = name; store('here', here); renderChips(); renderHead(); }
+    if (name && here.gps && same(here, { lat, lon })) { here.name = name; store('here', here); store('regHere', regHere); renderChips(); renderHead(); }
   }, () => { locating = false; renderChips(); if (recenter) msg('Location unavailable'); setTimeout(() => msg(''), 3000); },
   { enableHighAccuracy: false, maximumAge: 300000, timeout: 10000 });
 }
@@ -326,7 +332,7 @@ async function search() {
       .then(j => (j.results || []).map(r => ({ name: r.name, lat: r.latitude, lon: r.longitude,
         sub: [r.admin1, r.admin2, r.country_code !== cc ? r.country : ''].filter(Boolean).join(' · '), jp: r.country_code === cc })))
       .catch(() => []);
-  const gsi = !hasJa(q) || region !== 'jp' ? Promise.resolve([]) :
+  const gsi = !hasJa(q) ? Promise.resolve([]) :
     getJson(`https://msearch.gsi.go.jp/address-search/AddressSearch?q=${encodeURIComponent(q)}`, sig)
       .then(j => (j || []).slice(0, 8).map(f => ({ name: f.properties.title, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], sub: '住所', jp: true })))
       .catch(() => []);
@@ -428,7 +434,11 @@ function play(on) {
   timer = setInterval(() => show((cur + 1) % frames.length), STEP_MS);
 }
 
-$('play').onclick = () => play(!timer);
+$('play').onclick = () => {
+  play(!timer);
+  // On pause with RainViewer, drop the hidden frames so panning doesn't reload all of them.
+  if (!timer && source === 'rv') layers.forEach((l, i) => { if (l && i !== cur) { map.removeLayer(l); layers[i] = null; } });
+};
 $('slider').oninput = e => { play(false); preloadAll(); show(+e.target.value); };
 
 async function refresh() {
@@ -454,8 +464,9 @@ async function refresh() {
   $('slider').max = frames.length - 1;
   show(nowIdx);
   // Warm the other frames once the latest one is on screen, so Play is smooth.
+  // Not in Australia: RainViewer allows 100 requests a minute, and hidden frames reload on every pan and zoom.
   const first = layers[nowIdx];
-  first.once('load', () => setTimeout(() => { if (layers[nowIdx] === first) preloadAll(); }, 300));
+  if (source !== 'rv') first.once('load', () => setTimeout(() => { if (layers[nowIdx] === first) preloadAll(); }, 300));
 }
 
 // ---------- forecast ----------
