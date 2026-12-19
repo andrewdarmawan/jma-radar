@@ -12,6 +12,12 @@ Files: `index.html`, `sw.js`, `manifest.webmanifest`, `leaflet.js`/`leaflet.css`
 - Zoom snaps to even levels (4 to 12), because JMA currently serves nowcast tiles only at even zooms.
 - Refreshes itself every 2 minutes while open and whenever you return to it.
 
+### Japan / Australia
+- The 🇯🇵 JP / 🇦🇺 AU chip at the end of the top row switches data sources. Picking a place (or a GPS fix) inside Australia or Japan switches automatically; the chip takes you back to the last place you used in the other country.
+- Australia: radar is RainViewer (the BoM retired its public radar tile API in Dec 2024). The app shows the past hour; its free tiles allow only the past 2 hours, zoom up to 7 (the map stops at 10) and 100 requests a minute, with no radar forecast. Base map is CARTO light (OpenStreetMap data). The forecast is Open-Meteo's default best-match blend (BoM's ACCESS model stopped reaching Open-Meteo in 2025), including rain chance in one request. The 📍 town name comes from OpenStreetMap Nominatim.
+- The legend in Australia is RainViewer's Universal Blue scale, labelled in approximate mm/h.
+- The KWGT Widget button, the Android widget app and the Firefox extension are still Japan-only.
+
 ### Places
 - The row of chips at the top switches the radar and forecast between places. 📍 uses your current location (labelled with the town name from GSI).
 - 🔍 opens search. It queries Open-Meteo geocoding (cities, towns, landmarks, in Japanese or romaji) and, for Japanese text, GSI's address search (any 住所). Tap a result to go there, or ☆ Save to keep it as a chip.
